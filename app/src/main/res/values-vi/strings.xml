@@ -1,0 +1,184 @@
+<resources>
+    <string name="app_name">ytm-rs</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">Trang chủ</string>
+    <string name="tab_explore">Khám phá</string>
+    <string name="tab_search">Tìm kiếm</string>
+    <string name="tab_library">Thư viện</string>
+
+    <!-- Common -->
+    <string name="cancel">Hủy</string>
+    <string name="close">Đóng</string>
+    <string name="save">Lưu</string>
+    <string name="delete">Xóa</string>
+    <string name="retry">Thử lại</string>
+    <string name="refresh">Làm mới</string>
+    <string name="reload">Tải lại</string>
+    <string name="settings">Cài đặt</string>
+    <string name="back">Quay lại</string>
+    <string name="more">Thêm</string>
+    <string name="load_more">Tải thêm</string>
+    <string name="play">Phát</string>
+    <string name="pause">Tạm dừng</string>
+    <string name="play_all">Phát tất cả</string>
+    <string name="shuffle">Trộn bài</string>
+    <string name="repeat">Lặp lại</string>
+    <string name="next_track">Bài sau</string>
+    <string name="prev_track">Bài trước</string>
+    <string name="start_radio">Bắt đầu Radio</string>
+    <string name="play_next">Phát tiếp theo</string>
+    <string name="add_to_queue">Thêm vào hàng đợi</string>
+    <string name="add_to_playlist">Thêm vào playlist</string>
+    <string name="go_to_album">Xem album</string>
+    <string name="go_to_artist">Xem nghệ sĩ</string>
+    <string name="like">Thích</string>
+    <string name="unlike">Bỏ thích</string>
+    <string name="remove_from_playlist">Xóa khỏi playlist</string>
+    <string name="move_up">Đưa lên</string>
+    <string name="move_down">Đưa xuống</string>
+    <string name="remove">Xóa</string>
+
+    <!-- Login & Account -->
+    <string name="sign_in_google">Đăng nhập Google</string>
+    <string name="sign_out">Đăng xuất</string>
+    <string name="guest_mode">Chế độ khách</string>
+    <string name="signed_in">Đã đăng nhập</string>
+    <string name="guest_banner_title">Đăng nhập để có gợi ý đúng gu</string>
+    <string name="guest_banner_body">Mở khóa Trang chủ YouTube Music, Radio cá nhân hóa, Nhạc đã thích và playlist của bạn — nghe hoàn toàn không quảng cáo.</string>
+    <string name="login_hint">Đăng nhập tài khoản Google của bạn. Ứng dụng tự quay về ngay khi YouTube Music tải xong.</string>
+    <string name="login_confirm_done">Hoàn tất</string>
+    <string name="login_blocked_host">Đã chặn liên kết ngoài Google / YouTube Music.</string>
+    <string name="login_page_error">Không tải được trang. Kiểm tra mạng rồi bấm Tải lại.</string>
+    <string name="login_not_signed_in_yet">Chưa thấy phiên đăng nhập. Hãy hoàn tất đăng nhập trên YouTube Music trước.</string>
+    <string name="session_expired">Phiên Google đã hết hạn. Hãy đăng nhập lại để khôi phục thư viện.</string>
+    <string name="channel_section">Kênh YouTube</string>
+    <string name="channel_own">Kênh mặc định</string>
+    <string name="sign_out_confirm_title">Đăng xuất khỏi ytm-rs?</string>
+    <string name="sign_out_confirm_body">Phiên đăng nhập đã lưu sẽ bị xóa khỏi thiết bị này. Ứng dụng sẽ chuyển về chế độ khách.</string>
+
+    <!-- Home & Explore -->
+    <string name="home_empty">Không tải được Trang chủ. Kiểm tra mạng rồi bấm Thử lại.</string>
+    <string name="explore_new_releases">Nhạc mới phát hành</string>
+    <string name="explore_charts">Bài hát thịnh hành</string>
+    <string name="explore_chart_playlists">Bảng xếp hạng</string>
+    <string name="explore_moods">Tâm trạng &amp; Thể loại</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Tìm bài hát, album, nghệ sĩ…</string>
+    <string name="search_all">Tất cả</string>
+    <string name="search_songs">Bài hát</string>
+    <string name="search_albums">Album</string>
+    <string name="search_artists">Nghệ sĩ</string>
+    <string name="search_playlists">Playlist</string>
+    <string name="search_top_result">Kết quả hàng đầu</string>
+    <string name="search_empty_hint">Tìm bất kỳ bài hát, nghệ sĩ hoặc album nào để nghe không quảng cáo.</string>
+    <string name="search_no_results">Không tìm thấy kết quả. Thử từ khóa khác nhé.</string>
+    <string name="search_showing_for">Hiển thị kết quả cho “%1$s”</string>
+
+    <!-- Library & Playlists -->
+    <string name="liked_songs">Nhạc đã thích</string>
+    <string name="listening_history">Lịch sử nghe</string>
+    <string name="downloads">Tải xuống</string>
+    <string name="your_playlists">Playlist của bạn</string>
+    <string name="saved_albums">Album đã lưu</string>
+    <string name="subscribed_artists">Nghệ sĩ đã theo dõi</string>
+    <string name="new_playlist">Tạo playlist</string>
+    <string name="playlist_name_hint">Tên playlist</string>
+    <string name="playlist_description_hint">Mô tả (tùy chọn)</string>
+    <string name="create">Tạo</string>
+    <string name="edit_playlist">Sửa playlist</string>
+    <string name="delete_playlist">Xóa playlist</string>
+    <string name="delete_playlist_confirm">Xóa “%1$s”? Playlist sẽ bị xóa khỏi tài khoản YouTube Music của bạn.</string>
+    <string name="save_to_library">Lưu</string>
+    <string name="saved_in_library">Đã lưu</string>
+    <string name="subscribe">Theo dõi</string>
+    <string name="subscribed">Đang theo dõi</string>
+    <string name="artist_top_songs">Bài hát nổi bật</string>
+    <string name="artist_similar">Nghệ sĩ tương tự</string>
+    <string name="sign_in_required_library">Đăng nhập để xem Nhạc đã thích, playlist, album đã lưu và lịch sử nghe của bạn.</string>
+    <string name="tracks_count">%1$d bài</string>
+    <string name="added_to_playlist">Đã thêm vào %1$s</string>
+    <string name="added_to_queue">Đã thêm vào hàng đợi</string>
+    <string name="playing_next">Sẽ phát tiếp theo</string>
+
+    <!-- Player & Queue -->
+    <string name="now_playing">Đang phát</string>
+    <string name="queue">Hàng đợi</string>
+    <string name="queue_empty">Hàng đợi đang trống. Chọn một bài để bắt đầu nghe.</string>
+    <string name="clear_queue">Xóa hết</string>
+    <string name="playback_error">Không phát được bài này. Bấm Thử lại hoặc chuyển bài tiếp theo.</string>
+    <string name="collapse_player">Thu nhỏ trình phát</string>
+    <string name="radio_badge">Radio tự động</string>
+
+    <!-- Karaoke Lyrics & Smart Playback -->
+    <string name="lyrics">Lời bài hát</string>
+    <string name="lyrics_unavailable">Chưa tìm thấy lời cho bài hát này.</string>
+    <string name="lyrics_romanize">Phiên âm</string>
+    <string name="lyrics_translate">Dịch lời bài hát</string>
+    <string name="lyrics_offset">Chỉnh nhịp lời</string>
+    <string name="lyrics_offset_value">Độ lệch: %1$+.1fs</string>
+    <string name="smart_shuffle">Trộn thông minh</string>
+    <string name="sleep_timer">Hẹn giờ ngủ</string>
+    <string name="sleep_timer_off">Tắt</string>
+    <string name="sleep_timer_minutes">%1$d phút</string>
+    <string name="sleep_timer_end_track">Hết bài hiện tại</string>
+    <string name="settings_prefer_audio">Ưu tiên bản Audio chuẩn thay MV</string>
+    <string name="settings_prefer_audio_desc">Tự động chuyển sang bản thu album khi gặp MV có intro hoặc đoạn thoại.</string>
+    <string name="settings_sponsorblock">Bỏ qua đoạn không phải nhạc (SponsorBlock)</string>
+    <string name="settings_sponsorblock_desc">Tự bỏ qua đoạn nói chuyện, quảng cáo chèn trong MV.</string>
+    <string name="settings_volume_norm">Chuẩn hóa âm lượng</string>
+    <string name="settings_volume_norm_desc">Giữ độ lớn âm thanh đồng đều giữa các bài hát.</string>
+    <string name="settings_crossfade">Chuyển bài êm dần (Crossfade)</string>
+    <string name="settings_crossfade_off">Tắt (Gapless)</string>
+    <string name="settings_crossfade_sec">%1$d giây</string>
+
+    <!-- Offline Downloads, Cache & Onboarding -->
+    <string name="download_track">Tải nghe Offline</string>
+    <string name="remove_download">Xóa bản tải về</string>
+    <string name="download_all">Tải Offline</string>
+    <string name="downloading">Đang tải…</string>
+    <string name="downloaded">Đã tải</string>
+    <string name="download_started">Đã thêm vào hàng tải Offline</string>
+    <string name="keep_playlist_synced">Tự đồng bộ Offline</string>
+    <string name="playlist_synced_badge">Đang đồng bộ Offline</string>
+    <string name="kept_playlists_title">Playlist tự đồng bộ Offline</string>
+    <string name="stop_sync">Ngừng đồng bộ</string>
+    <string name="offline_empty">Chưa có bài hát Offline nào. Bấm menu (⋮) cạnh bài hát hoặc bấm Tải Offline trong album/playlist.</string>
+    <string name="wifi_only_blocked">Hãy kết nối Wi-Fi hoặc tắt mục Chỉ tải qua Wi-Fi trong Cài đặt.</string>
+    <string name="clear_all_downloads">Xóa hết</string>
+    <string name="clear_downloads_confirm">Xóa toàn bộ nhạc đã tải Offline trên máy này?</string>
+    <string name="settings_storage">Lưu trữ &amp; Offline</string>
+    <string name="settings_wifi_only">Chỉ tải Offline qua Wi-Fi</string>
+    <string name="settings_wifi_only_desc">Tránh tải nhạc Offline khi đang dùng dữ liệu di động 4G/5G.</string>
+    <string name="settings_audio_cache">Giới hạn bộ nhớ đệm (Cache)</string>
+    <string name="settings_audio_cache_desc">Lưu tạm bài vừa nghe để phát lại tức thì và tiết kiệm 4G/5G.</string>
+    <string name="cache_off">Tắt</string>
+    <string name="storage_summary">Offline: %1$.1f MB  •  Cache: %2$.1f MB</string>
+    <string name="clear_cache">Xóa bộ nhớ đệm</string>
+    <string name="cache_cleared">Đã xóa bộ nhớ đệm âm thanh</string>
+    <string name="welcome_title">Chào mừng đến với ytm-rs</string>
+    <string name="welcome_body">Trình phát YouTube Music thuần nhẹ, không quảng cáo, có lời Karaoke đồng bộ và tải nhạc Offline.\n\n• Đăng nhập Google 1 lần để mở Trang chủ đúng gu, Thư viện và Radio cá nhân hóa.\n• Hoặc dùng ngay ở chế độ khách.</string>
+    <string name="welcome_guest">Dùng chế độ khách</string>
+
+    <!-- Settings -->
+    <string name="settings_account">Tài khoản</string>
+    <string name="settings_playback">Phát nhạc &amp; Lịch sử</string>
+    <string name="settings_history_sync">Đồng bộ lịch sử nghe</string>
+    <string name="settings_history_sync_desc">Gửi lượt nghe về YouTube để Trang chủ và Radio giữ đúng gu với PC.</string>
+    <string name="settings_appearance">Giao diện</string>
+    <string name="settings_theme">Chế độ màu</string>
+    <string name="theme_system">Hệ thống</string>
+    <string name="theme_dark">Tối</string>
+    <string name="theme_light">Sáng</string>
+    <string name="settings_language">Ngôn ngữ</string>
+    <string name="lang_system">Hệ thống</string>
+    <string name="lang_vi">Tiếng Việt</string>
+    <string name="lang_en">English</string>
+    <string name="settings_about">Thông tin &amp; Quyền riêng tư</string>
+    <string name="settings_privacy_note">Trình phát YouTube Music thuần nhẹ dựa trên ytm-rs. Phiên đăng nhập được mã hóa ngay trên máy và không gửi cho bên thứ ba.</string>
+    <string name="guide_title">Hướng dẫn nhanh</string>
+    <string name="guide_body">1. Đăng nhập 1 lần trong Cài đặt để mở khóa Trang chủ đúng gu, Thư viện và Radio cá nhân hóa.\n2. Chạm bài hát bất kỳ để phát nền không quảng cáo và tự nối Radio.\n3. Bấm nút menu (⋮) cạnh bài hát để phát tiếp theo, mở Radio hoặc lưu vào playlist.</string>
+    <string name="network_error">Không tải được dữ liệu. Kiểm tra kết nối mạng rồi thử lại.</string>
+    <string name="action_failed">Thao tác thất bại. Vui lòng thử lại.</string>
+</resources>

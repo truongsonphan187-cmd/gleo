@@ -1,448 +1,666 @@
+// SPDX-License-Identifier: GPL-3.0-only
 package dev.son.ytmmobile
 
+import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.*
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
-import androidx.compose.ui.semantics.*
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.media3.common.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import coil.compose.AsyncImage
-import kotlinx.coroutines.delay
-
-private val mint = Color(0xFFB9FCD8)
-private val ink = Color(0xFF111218)
-private val muted = Color(0xFFC1BED1)
-private val panel = Color(0xFF272836)
-private val sunset = Brush.linearGradient(listOf(Color(0xFF342758),Color(0xFF7253B7),Color(0xFFED927D)))
+import dev.son.ytmmobile.auth.LoginActivity
+import dev.son.ytmmobile.auth.LoginHandoff
+import dev.son.ytmmobile.model.Track
+import dev.son.ytmmobile.playback.MediaItems
+import dev.son.ytmmobile.playback.PlaybackService
+import dev.son.ytmmobile.playback.QueueMode
+import dev.son.ytmmobile.settings.AppLanguage
+import dev.son.ytmmobile.ui.*
+import dev.son.ytmmobile.ui.theme.YtmTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    private val google by viewModels<GoogleAccess>()
-    private val approval = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        google.result(it.resultCode,it.data)
-    }
-    private val library by viewModels<Library>()
-    private var shareNumber by mutableIntStateOf(0)
-
-    private fun receive(intent: Intent) {
-        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            library.shared(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty())
-            shareNumber++
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        receive(intent)
-    }
+    private val vm by viewModels<AppViewModel>()
     private var controller by mutableStateOf<MediaController?>(null)
-    private var failed by mutableStateOf(false)
+    private var controllerFailed by mutableStateOf(false)
+
     private val connection by lazy {
-        MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
+        MediaController.Builder(
+            this,
+            SessionToken(this, ComponentName(this, PlaybackService::class.java)),
+        ).buildAsync()
     }
+
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* optional media notification permission on API 33+ */ }
+
+    override fun attachBaseContext(newBase: Context) {
+        val prefs = newBase.getSharedPreferences("ytm_settings", MODE_PRIVATE)
+        val lang = runCatching {
+            AppLanguage.valueOf(prefs.getString("language", AppLanguage.SYSTEM.name)!!)
+        }.getOrDefault(AppLanguage.SYSTEM)
+        val wrapped = when (lang) {
+            AppLanguage.VI -> wrapLocale(newBase, Locale.Builder().setLanguage("vi").setRegion("VN").build())
+            AppLanguage.EN -> wrapLocale(newBase, Locale.US)
+            AppLanguage.SYSTEM -> newBase
+        }
+        super.attachBaseContext(wrapped)
+    }
+
+    private fun wrapLocale(base: Context, locale: Locale): Context {
+        val cfg = Configuration(base.resources.configuration)
+        cfg.setLocale(locale)
+        return base.createConfigurationContext(cfg)
+    }
+
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val bars = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(statusBarStyle=bars, navigationBarStyle=bars)
-        if (savedInstanceState == null) receive(intent)
-        if (BuildConfig.ENABLE_GOOGLE_API) google.restore()
         connection.addListener({
-            if (!isDestroyed) runCatching { connection.get() }.onSuccess { controller = it }.onFailure { failed = true }
+            if (!isDestroyed) {
+                runCatching { connection.get() }
+                    .onSuccess { controller = it }
+                    .onFailure { controllerFailed = true }
+            }
         }, mainExecutor)
+
         setContent {
-            LaunchedEffect(google.prompt) {
-                google.prompt?.let {
-                    google.launching()
-                    try { approval.launch(it) } catch (_: android.content.ActivityNotFoundException) {
-                        google.result(RESULT_CANCELED,null)
+            val settingsState by vm.settings.state.collectAsState()
+            val session by vm.sessions.session.collectAsState()
+            val player = controller
+
+            var queueTracks by remember { mutableStateOf(emptyList<Track>()) }
+            var currentIndex by remember { mutableIntStateOf(-1) }
+            var isPlaying by remember { mutableStateOf(false) }
+            var isLoading by remember { mutableStateOf(false) }
+            var hasError by remember { mutableStateOf(false) }
+            var shuffleOn by remember { mutableStateOf(false) }
+            var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+            var isAutoRadio by remember { mutableStateOf(false) }
+
+            DisposableEffect(player) {
+                if (player == null) return@DisposableEffect onDispose {}
+                fun sync(rebuildQueue: Boolean) {
+                    if (rebuildQueue) {
+                        queueTracks = List(player.mediaItemCount) { MediaItems.toTrack(player.getMediaItemAt(it)) }
+                    }
+                    currentIndex = player.currentMediaItemIndex
+                    isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+                    isLoading = player.playbackState == Player.STATE_BUFFERING
+                    hasError = player.playerError != null
+                    shuffleOn = player.shuffleModeEnabled
+                    repeatMode = player.repeatMode
+                    isAutoRadio = MediaItems.queueMode(player.currentMediaItem) == QueueMode.RADIO
+                }
+                val listener = object : Player.Listener {
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        if (events.containsAny(
+                                Player.EVENT_TIMELINE_CHANGED,
+                                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                                Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                                Player.EVENT_PLAYBACK_STATE_CHANGED,
+                                Player.EVENT_IS_PLAYING_CHANGED,
+                                Player.EVENT_PLAYER_ERROR,
+                                Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                                Player.EVENT_REPEAT_MODE_CHANGED,
+                            )
+                        ) {
+                            sync(rebuildQueue = events.contains(Player.EVENT_TIMELINE_CHANGED))
+                        }
                     }
                 }
+                player.addListener(listener)
+                sync(rebuildQueue = true)
+                onDispose { player.removeListener(listener) }
             }
-            MaterialTheme(colorScheme = darkColorScheme(primary=mint,background=ink,surface=ink,onPrimary=ink)) {
-                Surface(Modifier.fillMaxSize()) {
-                    val player = controller
-                    if (player != null) MusicScreen(player,library,shareNumber,google)
-                    else Box(contentAlignment=Alignment.Center) {
-                        if (failed) Text("Không mở được trình phát. Hãy mở lại ứng dụng.") else CircularProgressIndicator()
+
+            val currentTrack = queueTracks.getOrNull(currentIndex)
+
+            YtmTheme(
+                mode = settingsState.themeMode,
+                artworkUrl = currentTrack?.displayArtwork,
+            ) { darkTheme, accent ->
+                LaunchedEffect(darkTheme) {
+                    val style = if (darkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                }
+
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    if (player == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (controllerFailed) {
+                                Text(stringResource(R.string.action_failed))
+                            } else {
+                                CircularProgressIndicator()
+                            }
+                        }
+                    } else {
+                        MainShell(
+                            vm = vm,
+                            player = player,
+                            session = session,
+                            darkTheme = darkTheme,
+                            accent = accent,
+                            queueTracks = queueTracks,
+                            currentIndex = currentIndex,
+                            currentTrack = currentTrack,
+                            isPlaying = isPlaying,
+                            isLoading = isLoading,
+                            hasError = hasError,
+                            shuffleOn = shuffleOn,
+                            repeatMode = repeatMode,
+                            isAutoRadio = isAutoRadio,
+                            onFirstPlay = ::ensureNotificationPermission,
+                            onRecreateForLocale = ::recreate,
+                        )
                     }
                 }
             }
         }
     }
+
     override fun onDestroy() {
         MediaController.releaseFuture(connection)
         super.onDestroy()
     }
 }
 
-private fun MediaItem.song() = Song(mediaId, mediaMetadata.title?.toString().orEmpty(),
-    mediaMetadata.artist?.toString().orEmpty(), mediaMetadata.artworkUri?.toString().orEmpty())
-
 @Composable
-private fun MusicScreen(player: Player, library: Library, shareNumber: Int, google: GoogleAccess) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var queue by rememberSaveable { mutableStateOf(false) }
-    var mine by rememberSaveable { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(library::openPlaylist)
-    }
-    var items by remember { mutableStateOf(emptyList<Song>()) }
-    var queueSource by remember { mutableStateOf<QueueSource?>(null) }
-    var index by remember { mutableIntStateOf(-1) }
-    var playing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    DisposableEffect(player) {
-        fun refresh() {
-            items = List(player.mediaItemCount) { player.getMediaItemAt(it).song() }
-            queueSource = player.currentMediaItem?.queueSource
-            index = player.currentMediaItemIndex
-            playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
-            error = player.playerError != null
-            loading = player.playbackState == Player.STATE_BUFFERING
-        }
-        val listener = object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) = refresh()
-        }
-        player.addListener(listener)
-        refresh()
-        onDispose { player.removeListener(listener) }
-    }
-    val current = items.getOrNull(index)
-    val focus = LocalFocusManager.current
+private fun MainShell(
+    vm: AppViewModel,
+    player: Player,
+    session: dev.son.ytmmobile.auth.Session?,
+    darkTheme: Boolean,
+    accent: androidx.compose.ui.graphics.Color,
+    queueTracks: List<Track>,
+    currentIndex: Int,
+    currentTrack: Track?,
+    isPlaying: Boolean,
+    isLoading: Boolean,
+    hasError: Boolean,
+    shuffleOn: Boolean,
+    repeatMode: Int,
+    isAutoRadio: Boolean,
+    onFirstPlay: () -> Unit,
+    onRecreateForLocale: () -> Unit,
+) {
     val context = LocalContext.current
-    val web = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            library.webList(result.data?.getStringExtra("songs").orEmpty())
-            queue = false
-            mine = false
-            expanded = false
+    val resources = LocalResources.current
+    val settingsState by vm.settings.state.collectAsState()
+    val offlineState by vm.offline.state.collectAsState()
+    val sleepTimer by PlaybackBridge.sleepTimer.collectAsState()
+    val smartShuffleOn by PlaybackBridge.smartShuffle.collectAsState()
+    val signedIn = session != null
+    var cacheBytesTick by remember { mutableIntStateOf(0) }
+    var cacheBytes by remember { mutableLongStateOf(0L) }
+    val activeDetailForCache = vm.backStack.lastOrNull()
+    LaunchedEffect(activeDetailForCache is DetailRoute.Settings, cacheBytesTick) {
+        if (activeDetailForCache is DetailRoute.Settings) {
+            cacheBytes = withContext(Dispatchers.IO) { vm.audioCache.usedBytes() }
         }
     }
-    var accountOpen by rememberSaveable { mutableStateOf(false) }
-    val profile = google.profile
-    fun personalize(liked: Boolean) {
-        if (profile == null) return
-        accountOpen=false
-        mine=false
-        queue=false
-        expanded=false
-        focus.clearFocus()
-        library.search=""
-        if (liked) library.likes(profile) else library.mix(profile)
+
+    var expandedPlayer by rememberSaveable { mutableStateOf(false) }
+    var queueSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var actionTrack by remember { mutableStateOf<Pair<Track, Boolean>?>(null) }
+    var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
+    var createPlaylistForTrack by remember { mutableStateOf<Track?>(null) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+
+    val snackbarHost = remember { SnackbarHostState() }
+    LaunchedEffect(vm.toastMessage) {
+        val msg = vm.toastMessage ?: return@LaunchedEffect
+        snackbarHost.showSnackbar(msg, duration = SnackbarDuration.Short)
+        vm.consumeToast()
     }
-    LaunchedEffect(profile) {
-        if (profile != null && profile.likes.isNotEmpty() && shareNumber == 0 &&
-            library.songs.isEmpty() && !library.loading && library.search.isBlank() && !mine && !queue) {
-            personalize(false)
+
+    val failedMsg = stringResource(R.string.action_failed)
+    val playingNextMsg = stringResource(R.string.playing_next)
+    val addedQueueMsg = stringResource(R.string.added_to_queue)
+    val downloadStartedMsg = stringResource(R.string.download_started)
+    val wifiBlockedMsg = stringResource(R.string.wifi_only_blocked)
+    val cacheClearedMsg = stringResource(R.string.cache_cleared)
+
+    val loginLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val cookie = LoginHandoff.take()
+            if (!cookie.isNullOrBlank()) {
+                vm.completeLogin(cookie) { ok ->
+                    if (!ok) vm.showToast(failedMsg)
+                }
+            }
         }
     }
-    fun clearLocal() {
-        google.disconnect()
-        library.reset()
-        player.stop()
-        player.clearMediaItems()
-        accountOpen=false
-        queue=false
+
+    fun launchLogin() {
+        loginLauncher.launch(Intent(context, LoginActivity::class.java))
     }
-    if (accountOpen) {
-        if (BuildConfig.ENABLE_GOOGLE_API) AccountPanel(google, { accountOpen=false }, ::personalize, ::clearLocal)
-        else WebAccountPanel({accountOpen=false}, { login ->
-            accountOpen=false
-            web.launch(Intent(context,MusicWebActivity::class.java).putExtra("login",login))
-        },::clearLocal)
+
+    fun playSingleWithRadio(track: Track) {
+        onFirstPlay()
+        player.shuffleModeEnabled = false
+        player.setMediaItem(MediaItems.fromTrack(track, QueueMode.RADIO))
+        player.prepare()
+        player.play()
     }
-    LaunchedEffect(shareNumber) {
-        if (shareNumber > 0) { expanded=false;queue=false;mine=false;focus.clearFocus() }
+
+    fun playList(tracks: List<Track>, startIndex: Int, shuffle: Boolean, mixId: String?) {
+        if (tracks.isEmpty()) return
+        onFirstPlay()
+        val mode = if (mixId != null) QueueMode.RADIO else QueueMode.LIST
+        val items = tracks.map { MediaItems.fromTrack(it, mode, mixId) }
+        val idx = if (shuffle) tracks.indices.random() else startIndex.coerceIn(0, tracks.lastIndex)
+        player.shuffleModeEnabled = shuffle
+        player.setMediaItems(items, idx, 0L)
+        player.prepare()
+        player.play()
     }
-    fun lookup(seed: Song? = null) {
-        focus.clearFocus()
-        expanded = false
-        queue = false
-        mine = false
-        library.lookup(seed)
-    }
-    fun moveTrack(next: Boolean) {
-        val failed = player.playerError != null
-        if (next) player.seekToNextMediaItem()
-        else if (failed) player.seekToPreviousMediaItem()
-        else player.seekToPrevious()
-        // A seek alone leaves a failed ExoPlayer idle. Keep the user's play/pause intent.
-        if (failed) player.prepare()
-    }
-    fun toggle() {
-        if (error) { player.prepare(); player.play() }
-        else if (playing) player.pause()
-        else {
+
+    fun togglePlay() {
+        if (hasError || player.playbackState == Player.STATE_IDLE) {
+            onFirstPlay()
+            player.prepare()
+            player.play()
+        } else if (isPlaying) {
+            player.pause()
+        } else {
+            onFirstPlay()
             if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
             player.play()
         }
     }
-    BackHandler(expanded || queue || mine) {
-        if (expanded) expanded=false else { queue=false;mine=false }
+
+    fun moveTrack(next: Boolean) {
+        val needsPrepare = player.playerError != null || player.playbackState == Player.STATE_IDLE
+        if (next) player.seekToNextMediaItem()
+        else if (needsPrepare) player.seekToPreviousMediaItem()
+        else player.seekToPrevious()
+        if (needsPrepare) player.prepare()
     }
-    Column(Modifier.safeDrawingPadding().imePadding().fillMaxSize().padding(horizontal=18.dp)) {
-        if (expanded && current != null) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                IconButton(onClick={expanded=false}) { Icon(Icons.Default.KeyboardArrowDown,"Thu nhỏ") }
-                Text("Đang phát",Modifier.weight(1f),fontWeight=FontWeight.Bold)
-                TextButton(onClick={queue=true;mine=false;expanded=false}) { Text("Hàng đợi") }
-            }
-            PlayerLayout(current) {
-                Caption(current, true)
-                key(current.id) { Timeline(player) }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
-                    IconButton(onClick={moveTrack(false)},enabled=index>0) { Icon(Icons.Default.KeyboardArrowLeft,"Bài trước") }
-                    Play(playing,error,72,::toggle)
-                    IconButton(onClick={moveTrack(true)},enabled=index<items.lastIndex) { Icon(Icons.Default.KeyboardArrowRight,"Bài sau") }
-                }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=16.dp))
-                if (error) Text("Không phát được bài này. Thử lại hoặc chuyển bài.",color=MaterialTheme.colorScheme.error)
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
-                    TextButton(onClick={web.launch(Intent(context,MusicWebActivity::class.java).putExtra("seed",current.id))}) {
-                        Text("Radio web")
-                    }
-                    TextButton(onClick={lookup(current)}) { Text(if (profile == null) "Radio khách" else "Tìm Radio từ bài này") }
-                }
-            }
+
+    fun playNextTrack(track: Track) {
+        val item = MediaItems.fromTrack(track, QueueMode.LIST)
+        if (player.mediaItemCount == 0) {
+            playSingleWithRadio(track)
         } else {
-            val wide = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            val discover = !queue && !mine
-            fun openHome() {
-                focus.clearFocus()
-                web.launch(Intent(context,MusicWebActivity::class.java))
-            }
-            @Composable fun searchField(modifier: Modifier) {
-                OutlinedTextField(library.search,{library.search=it},singleLine=true,
-                    modifier=modifier,shape=RoundedCornerShape(20.dp),
-                    placeholder={Text("Tìm nhạc hoặc dán liên kết",maxLines=1,overflow=TextOverflow.Ellipsis)},
-                    trailingIcon={IconButton(onClick={lookup()}) { Icon(Icons.Default.Search,"Tìm") }},
-                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
-                    keyboardActions=KeyboardActions(onSearch={lookup()}))
-            }
-            Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(vertical=if (wide) 4.dp else 14.dp)) {
-                if (wide && discover) {
-                    searchField(Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    Button(onClick=::openHome) { Text("Trang chủ web") }
-                } else Text("ytm-rs",Modifier.weight(1f),fontSize=22.sp,fontWeight=FontWeight.Bold)
-                TextButton(onClick={accountOpen=true},modifier=Modifier.widthIn(max=210.dp)) {
-                    Text(profile?.name ?: if(!BuildConfig.ENABLE_GOOGLE_API) "Tài khoản web" else if(google.busy) "Đang kết nối…" else "Kết nối Google",
-                        color=mint,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                }
-            }
-            if (discover && !wide) searchField(Modifier.fillMaxWidth())
-            val shown = when {
-                queue -> items
-                mine -> library.playlist?.songs.orEmpty()
-                else -> library.songs
-            }
-            val source = when {
-                queue -> queueSource ?: QueueSource.PLAYLIST
-                mine -> QueueSource.PLAYLIST
-                library.fromWeb -> QueueSource.WEB
-                else -> QueueSource.RADIO
-            }
-            key(queue,mine,library.heading,library.playlist?.name) {
-                LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(vertical=if (wide) 4.dp else 16.dp)) {
-                    if (discover && !wide) item {
-                        Button(onClick=::openHome,modifier=Modifier.fillMaxWidth()) { Text("Mở YouTube Music · Trang chủ") }
-                    }
-                    if (!mine && !queue && profile != null) item {
-                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(enabled=profile.likes.isNotEmpty(),onClick={personalize(false)}) { Text("Gợi ý mới") }
-                            OutlinedButton(enabled=profile.likes.isNotEmpty(),onClick={personalize(true)}) { Text("Đã thích · ${profile.likes.size}") }
-                        }
-                        if (profile.likes.isEmpty()) Text("Chưa tìm thấy nhạc trong các video đã thích.",color=muted)
-                    }
-                    if (!mine && !queue && google.message.isNotEmpty() && !accountOpen) item {
-                        Text(google.message,color=muted,modifier=Modifier.padding(bottom=12.dp))
-                    }
-                    if (mine) item {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(panel).padding(18.dp)) {
-                            Text(profile?.name ?: "Thư viện YouTube",fontSize=22.sp,fontWeight=FontWeight.Bold)
-                            Spacer(Modifier.height(8.dp))
-                            if (!BuildConfig.ENABLE_GOOGLE_API) {
-                                Text("Mở YouTube Music, chọn đúng kênh rồi chuyển danh sách đang xem sang trình phát.",color=muted)
-                                Button(onClick={accountOpen=true}) { Text("Tài khoản YouTube Music") }
-                            } else if (profile == null) {
-                                Text("Kết nối tài khoản Google để xem nhạc đã thích và tìm bài cùng gu.",color=muted)
-                                Button(onClick={accountOpen=true},enabled=!google.busy) { Text("Kết nối Google") }
-                            } else {
-                                Text("Nhạc đã thích · ${profile.likes.size} bài",color=muted)
-                                Button(onClick={personalize(true)},enabled=profile.likes.isNotEmpty()) { Text("Mở nhạc đã thích") }
-                                TextButton(onClick={personalize(false)},enabled=profile.likes.isNotEmpty()) { Text("Gợi ý từ nhạc đã thích") }
-                            }
-                            HorizontalDivider(Modifier.padding(vertical=12.dp))
-                            Text("Playlist trên điện thoại",fontWeight=FontWeight.Bold)
-                            if (library.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Row {
-                                TextButton(enabled=!library.importing,onClick={picker.launch(arrayOf("application/json","text/plain","application/octet-stream"))}) { Text("Mở tệp JSON") }
-                                if (shown.isNotEmpty()) TextButton(enabled=!library.importing,onClick=library::forget) { Text("Quên tệp") }
-                            }
-                            if (library.importMessage.isNotBlank()) Text(library.importMessage)
-                            if (shown.isNotEmpty()) {
-                                Text("Tìm bài mới qua Radio khách từ tối đa 3 bài ngẫu nhiên. Ảnh bìa và gợi ý được tải từ YouTube.",color=muted,fontSize=13.sp)
-                                Button(onClick={mine=false;library.mix()}) { Text("Gợi ý từ playlist") }
-                            }
-                        }
-                    }
-                    if (!mine && !queue && shown.isEmpty() && !library.loading && library.status.isEmpty()) item {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(sunset).padding(22.dp)) {
-                            Text("RADIO",letterSpacing=3.sp,fontSize=12.sp)
-                            Spacer(Modifier.height(42.dp))
-                            Text("Bắt đầu từ một bài\nbạn thích",fontWeight=FontWeight.Bold,fontSize=26.sp,lineHeight=32.sp)
-                            Text("Mở Trang chủ để xem gợi ý của YouTube Music. Tìm kiếm ở đây dùng Radio khách.",Modifier.padding(top=8.dp))
-                        }
-                    }
-                    item {
-                        val heading = when {
-                            mine -> library.playlist?.let { "${it.name} · ${shown.size} bài" }.orEmpty()
-                            queue && source == QueueSource.WEB -> "Hàng đợi · YouTube Music"
-                            queue && source == QueueSource.RADIO && profile == null -> "Hàng đợi · Radio khách"
-                            queue -> "Hàng đợi"
-                            else -> library.heading
-                        }
-                        Text(heading,Modifier.padding(vertical=if (wide) 4.dp else 14.dp),fontSize=20.sp,fontWeight=FontWeight.Bold)
-                        if(queue && items.isEmpty()) Text("Chọn một bài để bắt đầu nghe.",color=muted)
-                        if(!mine && !queue && library.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if(!mine && !queue && library.status.isNotEmpty()) Text(library.status,color=muted)
-                        if(!mine && !queue && library.searchResults && shown.isNotEmpty()) {
-                            Text("Chọn một bài để phát và nghe tiếp Radio.",color=muted,fontSize=14.sp)
-                        }
-                    }
-                    if(!mine && !queue && shown.isEmpty() && !library.loading) itemsIndexed(listOf("Nhạc Việt","Indie Việt","Lofi","Acoustic")) { _,s ->
-                        TextButton(onClick={library.search=s;lookup()}) { Text(s) }
-                    }
-                    itemsIndexed(shown,key={i,s->"$i:${s.id}"}) { i,s ->
-                        Row(Modifier.fillMaxWidth().clickable {
-                            focus.clearFocus()
-                            if(queue) player.seekToDefaultPosition(i)
-                            else if (!mine && library.searchResults) player.setMediaItem(s.asMedia(source))
-                            else player.setMediaItems(shown.map { it.asMedia(source) },i,0L)
-                            player.prepare()
-                            player.play()
-                        }.padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
-                            Cover(s,Modifier.size(54.dp))
-                            Column(Modifier.weight(1f).padding(horizontal=12.dp)) { Caption(s,active=if(queue) i==index else s.id==current?.id) }
-                            TextButton(onClick={
-                                if (source == QueueSource.WEB)
-                                    web.launch(Intent(context,MusicWebActivity::class.java).putExtra("seed",s.id))
-                                else lookup(s)
-                            }) { Text(when {
-                                source == QueueSource.WEB -> "Radio web"
-                                profile == null -> "Radio khách"
-                                else -> "Radio"
-                            }) }
-                        }
-                    }
-                }
-            }
-            if(current != null) {
-                if(error) Text("Không phát được bài này. Nhấn thử lại hoặc chọn bài khác.",color=MaterialTheme.colorScheme.error,fontSize=13.sp)
-                if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(panel).padding(8.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).clickable{expanded=true},verticalAlignment=Alignment.CenterVertically) {
-                        Cover(current,Modifier.size(46.dp))
-                        Column(Modifier.padding(horizontal=10.dp)) { Caption(current) }
-                    }
-                    Play(playing,error,48,::toggle)
-                    IconButton(onClick={moveTrack(true)},enabled=index<items.lastIndex) { Icon(Icons.Default.KeyboardArrowRight,"Bài sau") }
-                }
-            }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                TextButton(onClick={queue=false;mine=false}) { Text("Khám phá",color=if(queue||mine) muted else mint) }
-                TextButton(onClick={focus.clearFocus();queue=false;mine=true}) { Text("Thư viện",color=if(mine) mint else muted) }
-                TextButton(onClick={focus.clearFocus();queue=true;mine=false}) { Text("Hàng đợi · ${items.size}",color=if(queue) mint else muted) }
-            }
+            val insertAt = (player.currentMediaItemIndex + 1).coerceAtMost(player.mediaItemCount)
+            player.addMediaItem(insertAt, item)
+            vm.showToast(playingNextMsg)
         }
     }
-}
 
-@Composable private fun PlayerLayout(song: Song, controls: @Composable () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth > maxHeight && maxWidth >= 480.dp) {
-            val side = minOf(maxHeight, maxWidth * 0.4f)
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Cover(song, Modifier.size(side))
-                Spacer(Modifier.width(20.dp))
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { controls() }
-            }
+    fun appendToQueue(track: Track) {
+        val item = MediaItems.fromTrack(track, QueueMode.LIST)
+        if (player.mediaItemCount == 0) {
+            playSingleWithRadio(track)
         } else {
-            val side = minOf(maxWidth, maxHeight * 0.54f)
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Cover(song, Modifier.size(side).align(Alignment.CenterHorizontally))
-                Spacer(Modifier.height(20.dp))
-                controls()
+            player.addMediaItem(item)
+            vm.showToast(addedQueueMsg)
+        }
+    }
+
+    BackHandler(expandedPlayer || vm.backStack.isNotEmpty()) {
+        if (expandedPlayer) expandedPlayer = false
+        else vm.popDetail()
+    }
+
+    // One-time community welcome dialog for first-time users
+    if (!settingsState.onboardingSeen) {
+        AlertDialog(
+            onDismissRequest = { vm.settings.update { it.copy(onboardingSeen = true) } },
+            title = { Text(stringResource(R.string.welcome_title)) },
+            text = { Text(stringResource(R.string.welcome_body)) },
+            confirmButton = {
+                Button(onClick = {
+                    vm.settings.update { it.copy(onboardingSeen = true) }
+                    launchLogin()
+                }) { Text(stringResource(R.string.sign_in_google)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.settings.update { it.copy(onboardingSeen = true) } }) {
+                    Text(stringResource(R.string.welcome_guest))
+                }
+            },
+        )
+    }
+
+    // Track context bottom sheet
+    actionTrack?.let { (track, ownedPlaylist) ->
+        val isDownloaded = offlineState.isDownloaded(track.id)
+        TrackActionsSheet(
+            track = track,
+            signedIn = signedIn,
+            isLiked = track.likeId in vm.likedIds,
+            isDownloaded = isDownloaded,
+            ownedPlaylist = ownedPlaylist,
+            onDismiss = { actionTrack = null },
+            onPlayNext = { playNextTrack(track) },
+            onAddToQueue = { appendToQueue(track) },
+            onStartRadio = { playSingleWithRadio(track) },
+            onToggleDownload = {
+                if (isDownloaded) {
+                    vm.offline.removeTrack(track.id)
+                } else {
+                    val ok = vm.offline.enqueueTrack(track)
+                    vm.showToast(if (ok) downloadStartedMsg else wifiBlockedMsg)
+                }
+            },
+            onToggleLike = { vm.toggleLike(track, failedMsg) },
+            onAddToPlaylist = {
+                vm.loadLibrary()
+                addToPlaylistTrack = track
+            },
+            onGoToAlbum = { albumId -> vm.openDetail(DetailRoute.Album(albumId)) },
+            onGoToArtist = { artistId -> vm.openDetail(DetailRoute.Artist(artistId)) },
+            onRemoveFromPlaylist = if (ownedPlaylist) {
+                { vm.removeTrackFromCurrentPlaylist(track) { vm.showToast(failedMsg) } }
+            } else null,
+        )
+    }
+
+    // Add to playlist dialog
+    addToPlaylistTrack?.let { track ->
+        AddToPlaylistDialog(
+            playlists = vm.savedPlaylists,
+            onDismiss = { addToPlaylistTrack = null },
+            onPick = { pid, title ->
+                addToPlaylistTrack = null
+                vm.addTrackToPlaylist(
+                    playlistId = pid,
+                    track = track,
+                    onSuccess = { vm.showToast(resources.getString(R.string.added_to_playlist, title)) },
+                    onFailed = { vm.showToast(failedMsg) },
+                )
+            },
+            onCreateNew = {
+                addToPlaylistTrack = null
+                createPlaylistForTrack = track
+                showCreatePlaylist = true
+            },
+        )
+    }
+
+    if (showCreatePlaylist) {
+        CreatePlaylistDialog(
+            onDismiss = {
+                showCreatePlaylist = false
+                createPlaylistForTrack = null
+            },
+            onConfirm = { title, _ ->
+                val trackToInclude = createPlaylistForTrack
+                showCreatePlaylist = false
+                createPlaylistForTrack = null
+                vm.createPlaylist(
+                    title = title,
+                    initialTrackId = trackToInclude?.id,
+                    onCreated = { vm.showToast(resources.getString(R.string.added_to_playlist, title)) },
+                    onFailed = { vm.showToast(failedMsg) },
+                )
+            },
+        )
+    }
+
+    if (queueSheetOpen) {
+        QueueSheet(
+            tracks = queueTracks,
+            currentIndex = currentIndex,
+            onDismiss = { queueSheetOpen = false },
+            onJumpTo = { idx ->
+                player.seekToDefaultPosition(idx)
+                player.prepare()
+                player.play()
+            },
+            onMove = { from, to -> player.moveMediaItem(from, to) },
+            onRemove = { idx -> player.removeMediaItem(idx) },
+            onClear = {
+                player.stop()
+                player.clearMediaItems()
+                queueSheetOpen = false
+                expandedPlayer = false
+            },
+        )
+    }
+
+    if (expandedPlayer && currentTrack != null) {
+        NowPlayingScreen(
+            player = player,
+            track = currentTrack,
+            lyricsRepo = vm.lyrics,
+            targetLang = settingsState.effectiveLocale().first,
+            darkTheme = darkTheme,
+            accent = accent,
+            playing = isPlaying,
+            loading = isLoading,
+            hasError = hasError,
+            hasPrev = currentIndex > 0,
+            hasNext = currentIndex < queueTracks.lastIndex,
+            shuffleEnabled = shuffleOn,
+            smartShuffleEnabled = smartShuffleOn,
+            repeatMode = repeatMode,
+            sleepTimer = sleepTimer,
+            signedIn = signedIn,
+            isLiked = currentTrack.likeId in vm.likedIds,
+            isAutoRadio = isAutoRadio,
+            onCollapse = { expandedPlayer = false },
+            onTogglePlay = ::togglePlay,
+            onPrev = { moveTrack(false) },
+            onNext = { moveTrack(true) },
+            onCycleShuffle = {
+                val ctrl = PlaybackBridge.smartController
+                when {
+                    !shuffleOn && !smartShuffleOn -> {
+                        player.shuffleModeEnabled = true
+                    }
+                    shuffleOn && !smartShuffleOn -> {
+                        ctrl?.setSmartShuffleEnabled(true)
+                    }
+                    else -> {
+                        ctrl?.setSmartShuffleEnabled(false)
+                        player.shuffleModeEnabled = false
+                    }
+                }
+            },
+            onCycleRepeat = {
+                player.repeatMode = when (player.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            },
+            onSetSleepTimerMinutes = { mins -> PlaybackBridge.smartController?.setSleepTimerMinutes(mins) },
+            onSetSleepTimerEndOfTrack = { PlaybackBridge.smartController?.setSleepTimerEndOfTrack() },
+            onCancelSleepTimer = { PlaybackBridge.smartController?.cancelSleepTimer() },
+            onToggleLike = { vm.toggleLike(currentTrack, failedMsg) },
+            onAddToPlaylist = {
+                vm.loadLibrary()
+                addToPlaylistTrack = currentTrack
+            },
+            onStartRadio = { playSingleWithRadio(currentTrack) },
+            onOpenQueue = { queueSheetOpen = true },
+        )
+        return
+    }
+
+    val activeDetail = vm.backStack.lastOrNull()
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHost) },
+        bottomBar = {
+            Column {
+                if (currentTrack != null) {
+                    MiniPlayerBar(
+                        track = currentTrack,
+                        playing = isPlaying,
+                        loading = isLoading,
+                        hasError = hasError,
+                        hasNext = currentIndex < queueTracks.lastIndex,
+                        signedIn = signedIn,
+                        isLiked = currentTrack.likeId in vm.likedIds,
+                        onExpand = { expandedPlayer = true },
+                        onTogglePlay = ::togglePlay,
+                        onNext = { moveTrack(true) },
+                        onToggleLike = { vm.toggleLike(currentTrack, failedMsg) },
+                    )
+                }
+                NavigationBar {
+                    val items = listOf(
+                        Triple(MainTab.HOME, R.string.tab_home, Icons.Default.Home),
+                        Triple(MainTab.EXPLORE, R.string.tab_explore, Icons.Default.Explore),
+                        Triple(MainTab.SEARCH, R.string.tab_search, Icons.Default.Search),
+                        Triple(MainTab.LIBRARY, R.string.tab_library, Icons.Default.LibraryMusic),
+                    )
+                    items.forEach { (tab, label, icon) ->
+                        NavigationBarItem(
+                            selected = activeDetail == null && vm.currentTab == tab,
+                            onClick = {
+                                vm.backStack.clear()
+                                vm.currentTab = tab
+                            },
+                            icon = { Icon(icon, contentDescription = stringResource(label)) },
+                            label = { Text(stringResource(label), maxLines = 1) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            if (activeDetail != null) {
+                when (activeDetail) {
+                    is DetailRoute.Settings -> SettingsScreen(
+                        session = session,
+                        channels = vm.channels,
+                        loadingAuth = vm.loadingAuth,
+                        settings = settingsState,
+                        offlineBytes = offlineState.totalBytes,
+                        cacheBytes = cacheBytes,
+                        onBack = { vm.popDetail() },
+                        onSignIn = ::launchLogin,
+                        onSignOut = {
+                            vm.signOut()
+                            player.stop()
+                            player.clearMediaItems()
+                        },
+                        onSwitchChannel = { vm.switchChannel(it) },
+                        onUpdateSettings = { vm.settings.update(it) },
+                        onClearAudioCache = {
+                            vm.audioCache.clear()
+                            cacheBytesTick++
+                            vm.showToast(cacheClearedMsg)
+                        },
+                        onLanguageChanged = { lang ->
+                            if (settingsState.language != lang) {
+                                vm.settings.update { it.copy(language = lang) }
+                                onRecreateForLocale()
+                            }
+                        },
+                    )
+                    else -> DetailScreen(
+                        route = activeDetail,
+                        vm = vm,
+                        signedIn = signedIn,
+                        currentTrackId = currentTrack?.id,
+                        onBack = { vm.popDetail() },
+                        onPlayList = ::playList,
+                        onStartRadio = ::playSingleWithRadio,
+                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                        onMoreTrack = { t, owned -> actionTrack = t to owned },
+                    )
+                }
+            } else {
+                when (vm.currentTab) {
+                    MainTab.HOME -> HomeScreen(
+                        vm = vm,
+                        signedIn = signedIn,
+                        currentTrackId = currentTrack?.id,
+                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                        onSignIn = ::launchLogin,
+                        onPlaySong = { track, list ->
+                            if (list != null) playList(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), false, null)
+                            else playSingleWithRadio(track)
+                        },
+                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                        onMoreTrack = { actionTrack = it to false },
+                    )
+                    MainTab.EXPLORE -> ExploreScreen(
+                        vm = vm,
+                        currentTrackId = currentTrack?.id,
+                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                        onPlaySong = { track, list ->
+                            if (list != null) playList(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), false, null)
+                            else playSingleWithRadio(track)
+                        },
+                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                        onOpenMood = { mood -> vm.openDetail(DetailRoute.MoodCategory(mood.params, mood.title)) },
+                        onMoreTrack = { actionTrack = it to false },
+                    )
+                    MainTab.SEARCH -> SearchScreen(
+                        vm = vm,
+                        currentTrackId = currentTrack?.id,
+                        onPlaySong = { track, _ -> playSingleWithRadio(track) },
+                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                        onMoreTrack = { actionTrack = it to false },
+                    )
+                    MainTab.LIBRARY -> LibraryScreen(
+                        vm = vm,
+                        signedIn = signedIn,
+                        accountName = session?.accountName,
+                        downloadedCount = offlineState.tracks.size,
+                        onSignIn = ::launchLogin,
+                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                        onOpenLiked = { vm.openDetail(DetailRoute.LikedSongs) },
+                        onOpenHistory = { vm.openDetail(DetailRoute.History) },
+                        onOpenDownloads = { vm.openDetail(DetailRoute.Downloads) },
+                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                        onCreatePlaylist = {
+                            createPlaylistForTrack = null
+                            showCreatePlaylist = true
+                        },
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable private fun Cover(s: Song, modifier: Modifier) {
-    AsyncImage(s.artwork,null,modifier.clip(RoundedCornerShape(16.dp)).background(sunset),contentScale=ContentScale.Crop)
-}
-
-@Composable private fun Caption(s: Song, large: Boolean=false,active: Boolean=false) {
-    Text(s.title,fontWeight=FontWeight.Bold,fontSize=if(large) 23.sp else 15.sp,maxLines=if(large) 2 else 1,overflow=TextOverflow.Ellipsis,color=if(active) mint else Color.White)
-    Text(s.artist,color=muted,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-}
-
-@Composable private fun Play(playing: Boolean,error:Boolean,size:Int,action:()->Unit) {
-    FilledIconButton(onClick=action,modifier=Modifier.size(size.dp)) {
-        when {
-            error -> Icon(Icons.Default.Refresh,"Thử lại")
-            playing -> Text("Ⅱ",fontSize=23.sp,fontWeight=FontWeight.Black,modifier=Modifier.semantics { contentDescription="Tạm dừng" })
-            else -> Icon(Icons.Default.PlayArrow,"Phát")
-        }
-    }
-}
-
-@Composable private fun Timeline(player: Player) {
-    var pos by remember { mutableLongStateOf(0) }
-    var duration by remember { mutableLongStateOf(0) }
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(player) {
-        while(true) {
-            duration=player.duration.coerceAtLeast(0)
-            pos=player.currentPosition.coerceIn(0,duration)
-            delay(500)
-        }
-    }
-    fun time(ms:Long) = "%d:%02d".format(ms/60000,ms/1000%60)
-    Slider(value=dragging ?: pos.toFloat(),onValueChange={dragging=it},enabled=duration>0,
-        valueRange=0f..duration.coerceAtLeast(1).toFloat(),
-        onValueChangeFinished={dragging?.let{pos=it.toLong();player.seekTo(pos)};dragging=null})
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-        Text(time(dragging?.toLong() ?: pos),color=muted)
-        Text(time(duration),color=muted)
     }
 }

@@ -1,7 +1,184 @@
 <resources>
-    <string name="import_songs">Mở danh sách trong ytm-rs</string>
-    <string name="reading_songs">Đang đọc danh sách…</string>
-    <string name="outside_music">Liên kết ngoài YouTube Music đã bị chặn.</string>
-    <string name="page_error">Không tải được trang. Kiểm tra mạng rồi bấm Trang chủ.</string>
-    <string name="no_songs">Chưa thấy bài hát. Hãy mở danh sách hoặc hàng đợi rồi thử lại.</string>
+    <string name="app_name">ytm-rs</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">Home</string>
+    <string name="tab_explore">Explore</string>
+    <string name="tab_search">Search</string>
+    <string name="tab_library">Library</string>
+
+    <!-- Common -->
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
+    <string name="retry">Retry</string>
+    <string name="refresh">Refresh</string>
+    <string name="reload">Reload</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="more">More</string>
+    <string name="load_more">Load more</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="play_all">Play all</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="repeat">Repeat</string>
+    <string name="next_track">Next</string>
+    <string name="prev_track">Previous</string>
+    <string name="start_radio">Start Radio</string>
+    <string name="play_next">Play next</string>
+    <string name="add_to_queue">Add to queue</string>
+    <string name="add_to_playlist">Add to playlist</string>
+    <string name="go_to_album">Go to album</string>
+    <string name="go_to_artist">Go to artist</string>
+    <string name="like">Like</string>
+    <string name="unlike">Remove like</string>
+    <string name="remove_from_playlist">Remove from playlist</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="remove">Remove</string>
+
+    <!-- Login & Account -->
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="guest_mode">Guest mode</string>
+    <string name="signed_in">Signed in</string>
+    <string name="guest_banner_title">Sign in for your personal feed</string>
+    <string name="guest_banner_body">Unlock your YouTube Music Home, personalized Radio, Liked Songs, and playlists — all ad-free.</string>
+    <string name="login_hint">Sign in to your Google account. The app returns automatically once YouTube Music loads.</string>
+    <string name="login_confirm_done">Done</string>
+    <string name="login_blocked_host">Blocked navigation outside Google / YouTube Music.</string>
+    <string name="login_page_error">Page failed to load. Check your connection and tap Reload.</string>
+    <string name="login_not_signed_in_yet">Sign-in not detected yet. Finish signing in on YouTube Music first.</string>
+    <string name="session_expired">Your Google session expired. Sign in again to restore your library.</string>
+    <string name="channel_section">YouTube channel</string>
+    <string name="channel_own">Account channel</string>
+    <string name="sign_out_confirm_title">Sign out of ytm-rs?</string>
+    <string name="sign_out_confirm_body">Your saved session will be wiped from this device. Playback will switch to Guest mode.</string>
+
+    <!-- Home & Explore -->
+    <string name="home_empty">Could not load Home feed. Check your connection and tap Retry.</string>
+    <string name="explore_new_releases">New releases</string>
+    <string name="explore_charts">Top songs</string>
+    <string name="explore_chart_playlists">Chart playlists</string>
+    <string name="explore_moods">Moods &amp; genres</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Search songs, albums, artists…</string>
+    <string name="search_all">All</string>
+    <string name="search_songs">Songs</string>
+    <string name="search_albums">Albums</string>
+    <string name="search_artists">Artists</string>
+    <string name="search_playlists">Playlists</string>
+    <string name="search_top_result">Top result</string>
+    <string name="search_empty_hint">Search any track, artist, or album to start ad-free playback.</string>
+    <string name="search_no_results">No results found. Try different keywords.</string>
+    <string name="search_showing_for">Showing results for “%1$s”</string>
+
+    <!-- Library & Playlists -->
+    <string name="liked_songs">Liked songs</string>
+    <string name="listening_history">History</string>
+    <string name="downloads">Downloads</string>
+    <string name="your_playlists">Playlists</string>
+    <string name="saved_albums">Saved albums</string>
+    <string name="subscribed_artists">Artists</string>
+    <string name="new_playlist">New playlist</string>
+    <string name="playlist_name_hint">Playlist name</string>
+    <string name="playlist_description_hint">Description (optional)</string>
+    <string name="create">Create</string>
+    <string name="edit_playlist">Edit playlist</string>
+    <string name="delete_playlist">Delete playlist</string>
+    <string name="delete_playlist_confirm">Delete “%1$s”? This removes the playlist from your YouTube Music account.</string>
+    <string name="save_to_library">Save</string>
+    <string name="saved_in_library">Saved</string>
+    <string name="subscribe">Subscribe</string>
+    <string name="subscribed">Subscribed</string>
+    <string name="artist_top_songs">Top songs</string>
+    <string name="artist_similar">Fans might also like</string>
+    <string name="sign_in_required_library">Sign in to see your Liked Songs, playlists, albums, and listening history.</string>
+    <string name="tracks_count">%1$d tracks</string>
+    <string name="added_to_playlist">Added to %1$s</string>
+    <string name="added_to_queue">Added to queue</string>
+    <string name="playing_next">Playing next</string>
+
+    <!-- Player & Queue -->
+    <string name="now_playing">Now playing</string>
+    <string name="queue">Queue</string>
+    <string name="queue_empty">Queue is empty. Pick a song to start listening.</string>
+    <string name="clear_queue">Clear</string>
+    <string name="playback_error">Could not play this track. Tap Retry or skip to the next song.</string>
+    <string name="collapse_player">Collapse player</string>
+    <string name="radio_badge">Auto Radio</string>
+
+    <!-- Karaoke Lyrics & Smart Playback -->
+    <string name="lyrics">Lyrics</string>
+    <string name="lyrics_unavailable">No lyrics found for this track.</string>
+    <string name="lyrics_romanize">Romanization</string>
+    <string name="lyrics_translate">Translate lyrics</string>
+    <string name="lyrics_offset">Lyrics timing</string>
+    <string name="lyrics_offset_value">Offset: %1$+.1fs</string>
+    <string name="smart_shuffle">Smart Shuffle</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer_off">Off</string>
+    <string name="sleep_timer_minutes">%1$d min</string>
+    <string name="sleep_timer_end_track">End of current track</string>
+    <string name="settings_prefer_audio">Prefer studio audio over MV</string>
+    <string name="settings_prefer_audio_desc">Automatically play the album audio version instead of a music video when available.</string>
+    <string name="settings_sponsorblock">Skip non-music parts (SponsorBlock)</string>
+    <string name="settings_sponsorblock_desc">Skip talking intros, skits, and sponsor breaks in music videos.</string>
+    <string name="settings_volume_norm">Volume normalization</string>
+    <string name="settings_volume_norm_desc">Keep loudness consistent across tracks.</string>
+    <string name="settings_crossfade">Crossfade</string>
+    <string name="settings_crossfade_off">Off (Gapless)</string>
+    <string name="settings_crossfade_sec">%1$ds</string>
+
+    <!-- Offline Downloads, Cache & Onboarding -->
+    <string name="download_track">Download for offline</string>
+    <string name="remove_download">Remove download</string>
+    <string name="download_all">Download</string>
+    <string name="downloading">Downloading…</string>
+    <string name="downloaded">Downloaded</string>
+    <string name="download_started">Download started</string>
+    <string name="keep_playlist_synced">Auto-sync offline</string>
+    <string name="playlist_synced_badge">Synced offline</string>
+    <string name="kept_playlists_title">Auto-synced playlists</string>
+    <string name="stop_sync">Stop sync</string>
+    <string name="offline_empty">No downloaded songs yet. Use the menu on any track or tap Download on an album or playlist.</string>
+    <string name="wifi_only_blocked">Connect to Wi-Fi or turn off Wi-Fi-only downloads in Settings.</string>
+    <string name="clear_all_downloads">Clear all</string>
+    <string name="clear_downloads_confirm">Delete all offline downloaded songs from this device?</string>
+    <string name="settings_storage">Storage &amp; Offline</string>
+    <string name="settings_wifi_only">Download on Wi-Fi only</string>
+    <string name="settings_wifi_only_desc">Prevent offline downloads over mobile 4G/5G data.</string>
+    <string name="settings_audio_cache">Audio cache limit</string>
+    <string name="settings_audio_cache_desc">Keeps recently played tracks on disk to save mobile data.</string>
+    <string name="cache_off">Off</string>
+    <string name="storage_summary">Offline: %1$.1f MB  •  Cache: %2$.1f MB</string>
+    <string name="clear_cache">Clear audio cache</string>
+    <string name="cache_cleared">Audio cache cleared</string>
+    <string name="welcome_title">Welcome to ytm-rs</string>
+    <string name="welcome_body">Ad-free native YouTube Music player with synced Karaoke lyrics and offline downloads.\n\n• Sign in once with Google for your personal Home feed, Library, and Radio.\n• Or start exploring right away in Guest mode.</string>
+    <string name="welcome_guest">Continue as guest</string>
+
+    <!-- Settings -->
+    <string name="settings_account">Account</string>
+    <string name="settings_playback">Playback &amp; History</string>
+    <string name="settings_history_sync">Sync listening history</string>
+    <string name="settings_history_sync_desc">Report played songs to YouTube so Home and Radio keep matching your taste.</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_vi">Tiếng Việt</string>
+    <string name="lang_en">English</string>
+    <string name="settings_about">About &amp; Privacy</string>
+    <string name="settings_privacy_note">Native YouTube Music client inspired by ytm-rs. Your session cookies stay encrypted on this device and are never shared with third parties.</string>
+    <string name="guide_title">Quick start</string>
+    <string name="guide_body">1. Sign in once in Settings to unlock your personal Home feed, Library, and Radio.\n2. Tap any song to play ad-free in the background with automatic Radio continuation.\n3. Tap the menu icon on any track to queue next, start Radio, or save to a playlist.</string>
+    <string name="network_error">Could not load data. Check your internet connection and retry.</string>
+    <string name="action_failed">Action failed. Please try again.</string>
 </resources>
