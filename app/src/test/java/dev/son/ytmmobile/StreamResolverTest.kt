@@ -6,6 +6,7 @@ import dev.son.ytmmobile.api.StreamResolver
 import dev.son.ytmmobile.api.StreamUnavailableException
 import dev.son.ytmmobile.api.YtmApi
 import dev.son.ytmmobile.auth.InMemorySessionStore
+import dev.son.ytmmobile.model.ArtworkUrls
 import dev.son.ytmmobile.model.StreamInfo
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -82,6 +83,28 @@ class StreamResolverTest {
             "https://m.googlevideo.com/234/ar.m3u8",
             StreamResolver.parseHlsAudioPlaylist(master, "234", null),
         )
+    }
+
+    @Test
+    fun artworkUrlsUpgradesThumbnailsToSharpResolution() {
+        val base = "https://lh3.googleusercontent.com/abc"
+        assertEquals(
+            "$base=w720-h720-l90-rj",
+            ArtworkUrls.sized("$base=w120-h120-l90-rj", 720),
+        )
+        assertEquals(
+            "$base=w720-h720-p-l90-rj",
+            ArtworkUrls.sized("$base=w120-h120-p-l90-rj", 720),
+        )
+        assertEquals(
+            "$base=w360-h360-p-l90-rj",
+            ArtworkUrls.sized("$base=s88-c-k-c0x00ffffff-no-rj", 360),
+        )
+        assertEquals(
+            "$base=w720-h720-l90-rj",
+            ArtworkUrls.sized("$base=w1440-h600-p-l90-rj", 720),
+        )
+        assertEquals("file:///data/user/0/art.jpg", ArtworkUrls.sized("file:///data/user/0/art.jpg", 720))
     }
 
     @Test

@@ -17,9 +17,18 @@ class StreamUnavailableException(val status: String = "UNPLAYABLE", val reason: 
 class StreamResolver(
     private val visitorProvider: () -> String,
 ) {
+    private data class HlsEntry(val url: String, val fetchedAtMs: Long = System.currentTimeMillis()) {
+        fun isFresh(nowMs: Long = System.currentTimeMillis()): Boolean =
+            nowMs - fetchedAtMs < HLS_CACHE_TTL_MS
+    }
+
     private val cacheLock = Any()
     private val cache = object : LinkedHashMap<String, StreamInfo>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, StreamInfo>?): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
+    private val hlsCache = object : LinkedHashMap<String, HlsEntry>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, HlsEntry>?): Boolean =
             size > MAX_CACHE_ENTRIES
     }
     private val hlsPreferredUntilMs = AtomicLong(0L)
@@ -32,11 +41,17 @@ class StreamResolver(
     }
 
     fun invalidate(videoId: String) {
-        synchronized(cacheLock) { cache.remove(videoId) }
+        synchronized(cacheLock) {
+            cache.remove(videoId)
+            hlsCache.remove(videoId)
+        }
     }
 
     fun clearCache() {
-        synchronized(cacheLock) { cache.clear() }
+        synchronized(cacheLock) {
+            cache.clear()
+            hlsCache.clear()
+        }
     }
 
     fun pruneExpired() {
@@ -45,11 +60,32 @@ class StreamResolver(
             while (iter.hasNext()) {
                 if (!iter.next().value.isFresh()) iter.remove()
             }
+            val hIter = hlsCache.entries.iterator()
+            while (hIter.hasNext()) {
+                if (!hIter.next().value.isFresh()) hIter.remove()
+            }
         }
     }
 
     fun cached(videoId: String): StreamInfo? =
         synchronized(cacheLock) { cache[videoId]?.takeIf { it.isFresh() } }
+
+    fun cachedHls(videoId: String): String? =
+        synchronized(cacheLock) { hlsCache[videoId]?.takeIf { it.isFresh() }?.url }
+
+    /**
+     * Pre-warms either the direct StreamInfo or (when progressive URLs are throttled)
+     * the ready-to-play HLS audio playlist URL so upcoming track switches start immediately.
+     */
+    fun prefetch(videoId: String): String? {
+        if (!VIDEO_ID_PATTERN.matches(videoId)) return null
+        return if (preferHls) {
+            cachedHls(videoId) ?: runCatching { resolveHlsPlaylistUrl(videoId) }.getOrNull()
+        } else {
+            if (cached(videoId) == null) runCatching { resolve(videoId) }
+            null
+        }
+    }
 
     /**
      * Resolves an audio stream for [videoId], reusing a fresh cached StreamInfo unless
@@ -77,16 +113,33 @@ class StreamResolver(
     }
 
     /**
-     * Resolves the direct HLS audio playlist URL (itag 234 AAC-LC) when progressive URLs
-     * are cut off at 1 MiB with HTTP 403.
+     * Resolves and caches the direct HLS audio playlist URL (itag 234 AAC-LC) when progressive URLs
+     * are cut off at 1 MiB with HTTP 403. Reuses a fresh cached StreamInfo manifest when available
+     * to avoid redundant /player round-trips.
      */
-    fun resolveHlsPlaylistUrl(videoId: String): String {
-        val info = resolve(videoId, forceRefresh = true)
+    fun resolveHlsPlaylistUrl(videoId: String, forceRefresh: Boolean = false): String {
+        if (!forceRefresh) {
+            cachedHls(videoId)?.let { return it }
+        }
+        var info = if (!forceRefresh) cached(videoId) else null
+        if (info == null || info.hlsManifestUrl.isNullOrBlank()) {
+            info = resolve(videoId, forceRefresh = forceRefresh || info != null)
+        }
         val masterUrl = info.hlsManifestUrl
             ?: throw IOException("No HLS manifest in VISIONOS response")
-        val master = fetchText(masterUrl, VISIONOS.ua)
-        return parseHlsAudioPlaylist(master, group = "234", trackId = info.audioTrackId)
+        val master = try {
+            fetchText(masterUrl, VISIONOS.ua)
+        } catch (e: IOException) {
+            if (forceRefresh) throw e
+            val fresh = resolve(videoId, forceRefresh = true)
+            val freshMaster = fresh.hlsManifestUrl ?: throw e
+            info = fresh
+            fetchText(freshMaster, VISIONOS.ua)
+        }
+        val playlistUrl = parseHlsAudioPlaylist(master, group = "234", trackId = info.audioTrackId)
             ?: throw IOException("No AAC audio rendition (234) in HLS manifest")
+        synchronized(cacheLock) { hlsCache[videoId] = HlsEntry(playlistUrl) }
+        return playlistUrl
     }
 
     private data class PlayerClient(
@@ -166,6 +219,7 @@ class StreamResolver(
     companion object {
         private const val MAX_CACHE_ENTRIES = 120
         private const val HLS_PREFER_TTL_MS = 30L * 60_000L
+        private const val HLS_CACHE_TTL_MS = 25L * 60_000L
         const val VISIONOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
         private const val IOS_PRODUCER_UA = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
         private val VIDEO_ID_PATTERN = Regex("[a-zA-Z0-9_-]{11}")

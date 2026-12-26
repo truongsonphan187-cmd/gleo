@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.son.ytmmobile.ui
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -45,17 +46,23 @@ fun ArtworkBox(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 10.dp,
     round: Boolean = false,
+    targetPx: Int = 360,
+    highQuality: Boolean = false,
 ) {
     val shape = if (round) CircleShape else RoundedCornerShape(cornerRadius)
     val c1 = MaterialTheme.colorScheme.surfaceContainerHigh
     val c2 = MaterialTheme.colorScheme.primaryContainer
     val placeholder = remember(c1, c2) { Brush.linearGradient(listOf(c1, c2)) }
     val context = LocalContext.current
-    val request = remember(context, url) {
-        if (url.isNullOrBlank()) null
+    val resolvedUrl = remember(url, targetPx) { ArtworkUrls.sized(url, targetPx) }
+    val request = remember(context, resolvedUrl, highQuality) {
+        if (resolvedUrl.isBlank()) null
         else ImageRequest.Builder(context)
-            .data(url)
+            .data(resolvedUrl)
             .crossfade(150)
+            .apply {
+                if (highQuality) bitmapConfig(Bitmap.Config.ARGB_8888)
+            }
             .build()
     }
     Box(
@@ -100,9 +107,10 @@ fun SongRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtworkBox(
-            url = track.displayArtwork,
+            url = track.artworkFor(226),
             modifier = Modifier.size(52.dp),
             cornerRadius = 8.dp,
+            targetPx = 226,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -188,6 +196,7 @@ fun MediaCardItem(
             modifier = Modifier.size(width - 8.dp),
             cornerRadius = 12.dp,
             round = card.round,
+            targetPx = 360,
         )
         Spacer(Modifier.height(8.dp))
         Text(

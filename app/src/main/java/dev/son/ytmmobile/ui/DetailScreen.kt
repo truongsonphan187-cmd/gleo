@@ -301,7 +301,7 @@ fun DetailScreen(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            ArtworkBox(artist.bannerUrl, Modifier.size(156.dp), round = true)
+                            ArtworkBox(artist.bannerUrl, Modifier.size(156.dp), round = true, targetPx = 720, highQuality = true)
                             Spacer(Modifier.height(12.dp))
                             Text(artist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                             artist.subscribers?.let {
@@ -397,7 +397,7 @@ fun DetailScreen(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            ArtworkBox(page.artworkUrl, Modifier.size(188.dp), cornerRadius = 16.dp)
+                            ArtworkBox(page.artworkUrl, Modifier.size(188.dp), cornerRadius = 16.dp, targetPx = 720, highQuality = true)
                             Spacer(Modifier.height(14.dp))
                             Text(page.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                             if (page.subtitle.isNotBlank()) {

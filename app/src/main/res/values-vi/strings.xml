@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">ytm-rs</string>
+    <string name="app_name">Gleo</string>
 
     <!-- Tabs -->
     <string name="tab_home">Trang chủ</string>
@@ -54,7 +54,7 @@
     <string name="session_expired">Phiên Google đã hết hạn. Hãy đăng nhập lại để khôi phục thư viện.</string>
     <string name="channel_section">Kênh YouTube</string>
     <string name="channel_own">Kênh mặc định</string>
-    <string name="sign_out_confirm_title">Đăng xuất khỏi ytm-rs?</string>
+    <string name="sign_out_confirm_title">Đăng xuất khỏi Gleo?</string>
     <string name="sign_out_confirm_body">Phiên đăng nhập đã lưu sẽ bị xóa khỏi thiết bị này. Ứng dụng sẽ chuyển về chế độ khách.</string>
 
     <!-- Home & Explore -->
@@ -157,7 +157,7 @@
     <string name="storage_summary">Offline: %1$.1f MB  •  Cache: %2$.1f MB</string>
     <string name="clear_cache">Xóa bộ nhớ đệm</string>
     <string name="cache_cleared">Đã xóa bộ nhớ đệm âm thanh</string>
-    <string name="welcome_title">Chào mừng đến với ytm-rs</string>
+    <string name="welcome_title">Chào mừng đến với Gleo</string>
     <string name="welcome_body">Trình phát YouTube Music thuần nhẹ, không quảng cáo, có lời Karaoke đồng bộ và tải nhạc Offline.\n\n• Đăng nhập Google 1 lần để mở Trang chủ đúng gu, Thư viện và Radio cá nhân hóa.\n• Hoặc dùng ngay ở chế độ khách.</string>
     <string name="welcome_guest">Dùng chế độ khách</string>
 
@@ -176,7 +176,7 @@
     <string name="lang_vi">Tiếng Việt</string>
     <string name="lang_en">English</string>
     <string name="settings_about">Thông tin &amp; Quyền riêng tư</string>
-    <string name="settings_privacy_note">Trình phát YouTube Music thuần nhẹ dựa trên ytm-rs. Phiên đăng nhập được mã hóa ngay trên máy và không gửi cho bên thứ ba.</string>
+    <string name="settings_privacy_note">Trình phát YouTube Music thuần nhẹ, không quảng cáo. Phiên đăng nhập được mã hóa ngay trên máy và không gửi cho bên thứ ba.</string>
     <string name="guide_title">Hướng dẫn nhanh</string>
     <string name="guide_body">1. Đăng nhập 1 lần trong Cài đặt để mở khóa Trang chủ đúng gu, Thư viện và Radio cá nhân hóa.\n2. Chạm bài hát bất kỳ để phát nền không quảng cáo và tự nối Radio.\n3. Bấm nút menu (⋮) cạnh bài hát để phát tiếp theo, mở Radio hoặc lưu vào playlist.</string>
     <string name="network_error">Không tải được dữ liệu. Kiểm tra kết nối mạng rồi thử lại.</string>

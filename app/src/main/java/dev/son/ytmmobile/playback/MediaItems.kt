@@ -58,7 +58,7 @@ object MediaItems {
                     .setArtist(track.artistText)
                     .setAlbumTitle(track.album?.name)
                     .setArtworkUri(
-                        track.displayArtwork
+                        track.artworkFor(720)
                             .takeIf { it.startsWith("https://") || it.startsWith("file://") }
                             ?.let(Uri::parse)
                     )

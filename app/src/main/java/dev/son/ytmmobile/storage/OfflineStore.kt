@@ -253,9 +253,9 @@ class OfflineStore(
 
             if (!audioOk) return
 
-            // 2. Save cover art locally for offline UI display.
+            // 2. Save crisp HD cover art locally for offline UI display.
             var localArtwork = track.artworkUrl
-            val artUrl = track.displayArtwork
+            val artUrl = track.artworkFor(720)
             if (artUrl.startsWith("https://")) {
                 val destArt = File(artDir, "${track.id}.jpg")
                 runCatching {

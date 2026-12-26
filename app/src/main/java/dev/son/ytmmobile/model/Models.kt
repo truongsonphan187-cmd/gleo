@@ -20,6 +20,43 @@ data class Link(
     }
 }
 
+object ArtworkUrls {
+    /**
+     * Rewrites Google/YouTube Music CDN thumbnail size suffixes (=w120-h120-..., =s120-...)
+     * to a sharp target size (adapted from grapedjuice/ytm-rs model.rs:sized_for).
+     */
+    fun sized(url: String?, px: Int, wide: Boolean = false): String {
+        if (url.isNullOrBlank()) return ""
+        if (url.startsWith("file://")) return url
+        val lower = url.lowercase()
+        if ("googleusercontent.com" in lower || "ggpht.com" in lower) {
+            val eq = url.lastIndexOf('=')
+            if (eq > 0 && eq < url.length - 1) {
+                val opts = url.substring(eq + 1)
+                if (opts.startsWith("w") || opts.startsWith("s")) {
+                    val crop = !wide && isSquareCrop(opts)
+                    return "${url.substring(0, eq)}=w$px-h$px${if (crop) "-p" else ""}-l90-rj"
+                }
+            }
+        }
+        if ("i.ytimg.com/vi/" in lower && px >= 480) {
+            if (url.endsWith("/default.jpg") || url.endsWith("/mqdefault.jpg")) {
+                return url.substringBeforeLast('/') + "/hqdefault.jpg"
+            }
+        }
+        return url
+    }
+
+    private fun isSquareCrop(opts: String): Boolean {
+        val parts = opts.split('-')
+        if (parts.none { it == "p" || it == "c" }) return false
+        if (parts.any { it.startsWith("s") && it.drop(1).toIntOrNull() != null }) return true
+        val w = parts.firstNotNullOfOrNull { if (it.startsWith("w")) it.drop(1).toIntOrNull() else null }
+        val h = parts.firstNotNullOfOrNull { if (it.startsWith("h")) it.drop(1).toIntOrNull() else null }
+        return w != null && h != null && w == h
+    }
+}
+
 data class Track(
     val id: String,
     val title: String,
@@ -40,7 +77,12 @@ data class Track(
         get() = standsFor?.takeIf { it.isNotBlank() } ?: id
 
     val displayArtwork: String
-        get() = artworkUrl.ifBlank { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
+        get() = artworkFor(544)
+
+    fun artworkFor(px: Int): String {
+        val raw = artworkUrl.ifBlank { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
+        return ArtworkUrls.sized(raw, px)
+    }
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)

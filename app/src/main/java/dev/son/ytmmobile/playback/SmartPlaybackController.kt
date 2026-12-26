@@ -176,7 +176,7 @@ class SmartPlaybackController(
         if (mvChecked.size > 250) mvChecked.clear()
         if (settings.current.preferAudioOverMv && mvChecked.add(videoId)) {
             val track = MediaItems.toTrack(mediaItem)
-            if (track.isMusicVideo || track.isVideo) {
+            if (track.isMusicVideo) {
                 val idx = player.currentMediaItemIndex
                 val mode = MediaItems.queueMode(mediaItem)
                 val mixId = MediaItems.mixId(mediaItem)
@@ -187,7 +187,7 @@ class SmartPlaybackController(
                     } ?: return@launch
                     if (player.currentMediaItemIndex == idx &&
                         player.currentMediaItem?.mediaId == videoId &&
-                        player.currentPosition < 6_000L
+                        player.currentPosition < 2_500L
                     ) {
                         mvChecked.add(studio.id)
                         val replacement = MediaItems.fromTrack(studio, mode, mixId)

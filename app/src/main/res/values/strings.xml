@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">ytm-rs</string>
+    <string name="app_name">Gleo</string>
 
     <!-- Tabs -->
     <string name="tab_home">Home</string>
@@ -54,7 +54,7 @@
     <string name="session_expired">Your Google session expired. Sign in again to restore your library.</string>
     <string name="channel_section">YouTube channel</string>
     <string name="channel_own">Account channel</string>
-    <string name="sign_out_confirm_title">Sign out of ytm-rs?</string>
+    <string name="sign_out_confirm_title">Sign out of Gleo?</string>
     <string name="sign_out_confirm_body">Your saved session will be wiped from this device. Playback will switch to Guest mode.</string>
 
     <!-- Home & Explore -->
@@ -157,7 +157,7 @@
     <string name="storage_summary">Offline: %1$.1f MB  •  Cache: %2$.1f MB</string>
     <string name="clear_cache">Clear audio cache</string>
     <string name="cache_cleared">Audio cache cleared</string>
-    <string name="welcome_title">Welcome to ytm-rs</string>
+    <string name="welcome_title">Welcome to Gleo</string>
     <string name="welcome_body">Ad-free native YouTube Music player with synced Karaoke lyrics and offline downloads.\n\n• Sign in once with Google for your personal Home feed, Library, and Radio.\n• Or start exploring right away in Guest mode.</string>
     <string name="welcome_guest">Continue as guest</string>
 
@@ -176,7 +176,7 @@
     <string name="lang_vi">Tiếng Việt</string>
     <string name="lang_en">English</string>
     <string name="settings_about">About &amp; Privacy</string>
-    <string name="settings_privacy_note">Native YouTube Music client inspired by ytm-rs. Your session cookies stay encrypted on this device and are never shared with third parties.</string>
+    <string name="settings_privacy_note">Fast, lightweight YouTube Music player. Your session cookies stay encrypted on this device and are never shared with third parties.</string>
     <string name="guide_title">Quick start</string>
     <string name="guide_body">1. Sign in once in Settings to unlock your personal Home feed, Library, and Radio.\n2. Tap any song to play ad-free in the background with automatic Radio continuation.\n3. Tap the menu icon on any track to queue next, start Radio, or save to a playlist.</string>
     <string name="network_error">Could not load data. Check your internet connection and retry.</string>

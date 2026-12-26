@@ -30,6 +30,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val settings = app.settings
     val sessions = app.sessions
     val api = app.api
+    val streams = app.streams
     val lyrics = app.lyrics
     val offline = app.offline
     val audioCache = app.audioCache

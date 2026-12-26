@@ -14,6 +14,7 @@ class AutoRadio(
     private val connected: () -> Boolean,
     private val recommendations: (seed: String, mixId: String?) -> List<Track>,
     private val hlsResolver: ((videoId: String) -> String?)? = null,
+    private val onRecoveringChanged: ((Boolean) -> Unit)? = null,
 ) : Player.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pendingRadio: Job? = null
@@ -30,6 +31,7 @@ class AutoRadio(
     }
 
     fun close() {
+        onRecoveringChanged?.invoke(false)
         player.removeListener(this)
         scope.cancel()
     }
@@ -38,6 +40,7 @@ class AutoRadio(
         recovery?.cancel()
         pendingRadio?.cancel()
         hlsJob?.cancel()
+        if (player.playerError == null) onRecoveringChanged?.invoke(false)
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) skipped = 0
         if (MediaItems.queueMode(mediaItem) != QueueMode.RADIO) return
         if (player.mediaItemCount - player.currentMediaItemIndex > 3) return
@@ -70,11 +73,23 @@ class AutoRadio(
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (isPlaying) skipped = 0
+        if (isPlaying) {
+            skipped = 0
+            onRecoveringChanged?.invoke(false)
+        }
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_READY) {
+            onRecoveringChanged?.invoke(false)
+        }
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        if (!playWhenReady) recovery?.cancel()
+        if (!playWhenReady) {
+            recovery?.cancel()
+            onRecoveringChanged?.invoke(false)
+        }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -84,15 +99,20 @@ class AutoRadio(
 
         // 1. Offline outage recovery: wait up to 60s for connectivity and retry.
         if (!connected() && player.playWhenReady) {
+            onRecoveringChanged?.invoke(true)
             recovery = scope.launch {
                 repeat(30) {
                     delay(2_000L)
-                    if (player.playerError !== error || !player.playWhenReady) return@launch
+                    if (player.playerError !== error || !player.playWhenReady) {
+                        onRecoveringChanged?.invoke(false)
+                        return@launch
+                    }
                     if (connected()) {
                         player.prepare()
                         return@launch
                     }
                 }
+                onRecoveringChanged?.invoke(false)
             }
             return
         }
@@ -107,6 +127,7 @@ class AutoRadio(
 
         // 2. If progressive stream got HTTP 403 (1 MiB cutoff), seamlessly switch this track to HLS itag 234!
         if (is403 && !MediaItems.isHlsFallback(currentItem) && hlsResolver != null) {
+            onRecoveringChanged?.invoke(true)
             val failedIdx = player.currentMediaItemIndex
             val resumePos = player.currentPosition.coerceAtLeast(0L)
             val track = MediaItems.toTrack(currentItem)
@@ -116,19 +137,25 @@ class AutoRadio(
                 val hlsUrl = withContext(Dispatchers.IO) {
                     runCatching { hlsResolver.invoke(track.id) }.getOrNull()
                 }
-                if (player.currentMediaItemIndex != failedIdx || player.playerError !== error) return@launch
+                if (player.currentMediaItemIndex != failedIdx || player.playerError !== error) {
+                    onRecoveringChanged?.invoke(false)
+                    return@launch
+                }
                 if (!hlsUrl.isNullOrBlank()) {
                     val replacement = MediaItems.fromTrack(track, mode, mixId, hlsUri = hlsUrl)
                     player.replaceMediaItem(failedIdx, replacement)
                     player.seekTo(failedIdx, resumePos)
                     player.prepare()
+                    onRecoveringChanged?.invoke(false)
                     return@launch
                 }
+                onRecoveringChanged?.invoke(false)
                 maybeSkipRadio(error, failedIdx)
             }
             return
         }
 
+        onRecoveringChanged?.invoke(false)
         // 3. Only refused tracks in Radio auto-advance (up to 2 consecutive skips).
         if (is403 || isUnavailable) {
             maybeSkipRadio(error, player.currentMediaItemIndex)

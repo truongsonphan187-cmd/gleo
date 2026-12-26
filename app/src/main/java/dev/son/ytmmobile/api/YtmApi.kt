@@ -609,7 +609,8 @@ class YtmApi(val client: InnerTubeClient) {
             val nested = renderer.optJSONObject("musicThumbnailRenderer")?.optJSONObject("thumbnail")
                 ?.optJSONArray("thumbnails").objects()
             val list = if (nested.isNotEmpty()) nested else direct
-            return list.lastOrNull()?.optString("url").orEmpty()
+            val raw = list.lastOrNull()?.optString("url").orEmpty()
+            return ArtworkUrls.sized(raw, 544)
         }
 
         private fun pageType(nav: JSONObject): String? =

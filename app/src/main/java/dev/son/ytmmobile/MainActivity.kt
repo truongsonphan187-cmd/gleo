@@ -43,6 +43,9 @@ import dev.son.ytmmobile.settings.AppLanguage
 import dev.son.ytmmobile.ui.*
 import dev.son.ytmmobile.ui.theme.YtmTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -108,11 +111,12 @@ class MainActivity : ComponentActivity() {
             var queueTracks by remember { mutableStateOf(emptyList<Track>()) }
             var currentIndex by remember { mutableIntStateOf(-1) }
             var isPlaying by remember { mutableStateOf(false) }
-            var isLoading by remember { mutableStateOf(false) }
-            var hasError by remember { mutableStateOf(false) }
+            var isBuffering by remember { mutableStateOf(false) }
+            var rawError by remember { mutableStateOf(false) }
             var shuffleOn by remember { mutableStateOf(false) }
             var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
             var isAutoRadio by remember { mutableStateOf(false) }
+            val isRecovering by PlaybackBridge.recovering.collectAsState()
 
             DisposableEffect(player) {
                 if (player == null) return@DisposableEffect onDispose {}
@@ -122,8 +126,8 @@ class MainActivity : ComponentActivity() {
                     }
                     currentIndex = player.currentMediaItemIndex
                     isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED
-                    isLoading = player.playbackState == Player.STATE_BUFFERING
-                    hasError = player.playerError != null
+                    isBuffering = player.playbackState == Player.STATE_BUFFERING
+                    rawError = player.playerError != null
                     shuffleOn = player.shuffleModeEnabled
                     repeatMode = player.repeatMode
                     isAutoRadio = MediaItems.queueMode(player.currentMediaItem) == QueueMode.RADIO
@@ -150,11 +154,23 @@ class MainActivity : ComponentActivity() {
                 onDispose { player.removeListener(listener) }
             }
 
+            // Suppress transient error flashes while AutoRadio silently switches to HLS or retries.
+            var hasError by remember { mutableStateOf(false) }
+            LaunchedEffect(rawError, isRecovering) {
+                if (rawError && !isRecovering) {
+                    delay(450L)
+                    hasError = true
+                } else {
+                    hasError = false
+                }
+            }
+            val isLoading = isBuffering || isRecovering || (rawError && !hasError)
+
             val currentTrack = queueTracks.getOrNull(currentIndex)
 
             YtmTheme(
                 mode = settingsState.themeMode,
-                artworkUrl = currentTrack?.displayArtwork,
+                artworkUrl = currentTrack?.artworkFor(120),
             ) { darkTheme, accent ->
                 LaunchedEffect(darkTheme) {
                     val style = if (darkTheme) {
@@ -278,24 +294,81 @@ private fun MainShell(
         loginLauncher.launch(Intent(context, LoginActivity::class.java))
     }
 
+    val uiScope = rememberCoroutineScope()
+    var playStartJob by remember { mutableStateOf<Job?>(null) }
+
+    fun needsProactiveHls(trackId: String): Boolean =
+        vm.streams.preferHls &&
+            vm.offline.audioFile(trackId) == null &&
+            vm.audioCache.fileFor(trackId) == null
+
+    fun buildItem(track: Track, mode: QueueMode, mixId: String? = null): androidx.media3.common.MediaItem {
+        val hls = if (needsProactiveHls(track.id)) vm.streams.cachedHls(track.id) else null
+        return MediaItems.fromTrack(track, mode, mixId, hlsUri = hls)
+    }
+
     fun playSingleWithRadio(track: Track) {
         onFirstPlay()
+        playStartJob?.cancel()
         player.shuffleModeEnabled = false
+        val cachedHls = if (needsProactiveHls(track.id)) vm.streams.cachedHls(track.id) else null
+        if (!needsProactiveHls(track.id) || cachedHls != null) {
+            player.setMediaItem(MediaItems.fromTrack(track, QueueMode.RADIO, hlsUri = cachedHls))
+            player.prepare()
+            player.play()
+            return
+        }
+        // Stop ExoPlayer (STATE_IDLE) so setMediaItem updates UI immediately without hitting MusicDataSource,
+        // then resolve HLS cleanly before calling prepare() — zero error flash, zero retry stutter.
+        PlaybackBridge.setRecovering(true)
+        player.stop()
         player.setMediaItem(MediaItems.fromTrack(track, QueueMode.RADIO))
-        player.prepare()
-        player.play()
+        player.playWhenReady = true
+        playStartJob = uiScope.launch {
+            val hlsUrl = withContext(Dispatchers.IO) {
+                runCatching { vm.streams.resolveHlsPlaylistUrl(track.id) }.getOrNull()
+            }
+            if (player.currentMediaItem?.mediaId != track.id) return@launch
+            if (!hlsUrl.isNullOrBlank()) {
+                player.replaceMediaItem(0, MediaItems.fromTrack(track, QueueMode.RADIO, hlsUri = hlsUrl))
+            }
+            player.prepare()
+            player.play()
+            PlaybackBridge.setRecovering(false)
+        }
     }
 
     fun playList(tracks: List<Track>, startIndex: Int, shuffle: Boolean, mixId: String?) {
         if (tracks.isEmpty()) return
         onFirstPlay()
+        playStartJob?.cancel()
         val mode = if (mixId != null) QueueMode.RADIO else QueueMode.LIST
-        val items = tracks.map { MediaItems.fromTrack(it, mode, mixId) }
         val idx = if (shuffle) tracks.indices.random() else startIndex.coerceIn(0, tracks.lastIndex)
+        val firstTrack = tracks[idx]
+        val items = tracks.map { buildItem(it, mode, mixId) }
         player.shuffleModeEnabled = shuffle
+        if (!needsProactiveHls(firstTrack.id) || vm.streams.cachedHls(firstTrack.id) != null) {
+            player.setMediaItems(items, idx, 0L)
+            player.prepare()
+            player.play()
+            return
+        }
+        PlaybackBridge.setRecovering(true)
+        player.stop()
         player.setMediaItems(items, idx, 0L)
-        player.prepare()
-        player.play()
+        player.playWhenReady = true
+        playStartJob = uiScope.launch {
+            val hlsUrl = withContext(Dispatchers.IO) {
+                runCatching { vm.streams.resolveHlsPlaylistUrl(firstTrack.id) }.getOrNull()
+            }
+            if (player.currentMediaItemIndex != idx || player.currentMediaItem?.mediaId != firstTrack.id) return@launch
+            if (!hlsUrl.isNullOrBlank()) {
+                player.replaceMediaItem(idx, MediaItems.fromTrack(firstTrack, mode, mixId, hlsUri = hlsUrl))
+            }
+            player.prepare()
+            player.play()
+            PlaybackBridge.setRecovering(false)
+        }
     }
 
     fun togglePlay() {

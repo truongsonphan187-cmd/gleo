@@ -1,16 +1,16 @@
-# ytm-rs Android
+# Gleo
 
 Fast, lightweight, native YouTube Music client for Android written in Kotlin, Jetpack Compose, and Media3 — inspired by [grapedjuice/ytm-rs](https://github.com/grapedjuice/ytm-rs).
 
-Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **4.69 MB** Release APK verified on **Android 16 & Android 17**.
+Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **~4.7 MB** Release APK verified on **Android 16 & Android 17**.
 
-**[Download ytm-rs Android v1.0.0 APK (4.69 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.0/ytm-rs-1.0.0.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
+**[Download Gleo v1.0.1 APK (4.69 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.1/Gleo-1.0.1.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
 
-> **SHA-256 (`ytm-rs-1.0.0.apk`):** `1861EFC006B2729D62C1F2F8873AC91D2324CBE874159F50111E8782ACEA911D`
+> **SHA-256 (`Gleo-1.0.1.apk`):** `A773F22918F283CC8FDECC88159FEDD99217125FA103C159346E1F47A3C8E27A`
 
 <p align="center">
-  <img src="docs/home-dark-android16.png" width="240" alt="Home Dark Mode" />
-  <img src="docs/lyrics-android16.png" width="240" alt="Synced Karaoke Lyrics" />
+  <img src="docs/home-dark-android16.png" width="240" alt="Gleo Home Dark Mode" />
+  <img src="docs/lyrics-android16.png" width="240" alt="Gleo Synced Karaoke Lyrics" />
 </p>
 
 ---

@@ -32,6 +32,10 @@ class PlaybackService : MediaSessionService() {
     private lateinit var smartController: SmartPlaybackController
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var saveJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var cacheDelayJob: Job? = null
+    @Volatile
+    private var lastOpenedStream: Pair<String, dev.son.ytmmobile.model.StreamInfo>? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -54,7 +58,7 @@ class PlaybackService : MediaSessionService() {
                     if (::smartController.isInitialized) {
                         smartController.noteLoudness(videoId, info.loudnessDb)
                     }
-                    app.audioCache.scheduleCache(videoId, info)
+                    lastOpenedStream = videoId to info
                 },
             )
         }
@@ -68,8 +72,8 @@ class PlaybackService : MediaSessionService() {
             .setBufferDurationsMs(
                 15_000, // minBufferMs
                 30_000, // maxBufferMs
-                1_500,  // bufferForPlaybackMs
-                3_000,  // bufferForPlaybackAfterRebufferMs
+                500,    // bufferForPlaybackMs (fast track start)
+                1_000,  // bufferForPlaybackAfterRebufferMs
             )
             .setTargetBufferBytes(4 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -126,6 +130,7 @@ class PlaybackService : MediaSessionService() {
                 app.api.radio(seed, mixId, auth = app.innerTube.isSignedIn(), limit = 40)
             },
             hlsResolver = { videoId -> app.streams.resolveHlsPlaylistUrl(videoId) },
+            onRecoveringChanged = { PlaybackBridge.setRecovering(it) },
         )
         player.addListener(radio)
 
@@ -146,7 +151,7 @@ class PlaybackService : MediaSessionService() {
         // Restore persisted queue on startup (paused, with lightweight URL pre-warm for instant Play).
         restoreQueue(player, app)
 
-        // Debounced queue persistence on playlist/track/playback changes.
+        // Debounced queue persistence, next-track prefetch, and non-competing audio caching.
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(
@@ -159,8 +164,86 @@ class PlaybackService : MediaSessionService() {
                 ) {
                     schedulePersist(player, app.queuePersistence)
                 }
+                if (events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                    ) && player.playWhenReady
+                ) {
+                    schedulePrefetch(player, app)
+                }
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                    )
+                ) {
+                    scheduleDelayedCache(player, app)
+                }
             }
         })
+    }
+
+    /**
+     * Delays background AudioCache writes by 8s after smooth playback starts so it never competes
+     * with initial track buffering or triggers parallel progressive 403 cutoffs.
+     */
+    private fun scheduleDelayedCache(player: Player, app: YtmApp) {
+        cacheDelayJob?.cancel()
+        if (!player.isPlaying || app.streams.preferHls) return
+        val curId = player.currentMediaItem?.mediaId ?: return
+        if (app.offline.audioFile(curId) != null || app.audioCache.fileFor(curId) != null) return
+        cacheDelayJob = serviceScope.launch {
+            delay(8_000L)
+            if (!player.isPlaying || player.currentMediaItem?.mediaId != curId || app.streams.preferHls) return@launch
+            val opened = lastOpenedStream?.takeIf { it.first == curId }?.second
+                ?: app.streams.cached(curId)
+                ?: return@launch
+            app.audioCache.scheduleCache(curId, opened)
+        }
+    }
+
+    /**
+     * Pre-resolves the next 2 tracks in the queue on IO. When HLS mode is active, proactively
+     * upgrades upcoming ytm:// items to ready HLS MediaItems so Next/auto-advance is instant
+     * with zero error flashes.
+     */
+    private fun schedulePrefetch(player: Player, app: YtmApp) {
+        prefetchJob?.cancel()
+        val curIdx = player.currentMediaItemIndex
+        val count = player.mediaItemCount
+        if (curIdx < 0 || count <= 1) return
+        val targets = buildList {
+            for (offset in 1..2) {
+                val idx = curIdx + offset
+                if (idx in 0 until count) {
+                    val item = player.getMediaItemAt(idx)
+                    add(Triple(idx, item.mediaId, MediaItems.isHlsFallback(item)))
+                }
+            }
+        }
+        if (targets.isEmpty()) return
+        prefetchJob = serviceScope.launch {
+            delay(400L)
+            for ((targetIdx, videoId, alreadyHls) in targets) {
+                if (app.offline.audioFile(videoId) != null || app.audioCache.fileFor(videoId) != null) continue
+                val hlsUrl = withContext(Dispatchers.IO) { app.streams.prefetch(videoId) }
+                if (!hlsUrl.isNullOrBlank() && !alreadyHls &&
+                    targetIdx < player.mediaItemCount &&
+                    targetIdx != player.currentMediaItemIndex &&
+                    player.getMediaItemAt(targetIdx).mediaId == videoId &&
+                    !MediaItems.isHlsFallback(player.getMediaItemAt(targetIdx))
+                ) {
+                    val item = player.getMediaItemAt(targetIdx)
+                    val replacement = MediaItems.fromTrack(
+                        track = MediaItems.toTrack(item),
+                        mode = MediaItems.queueMode(item),
+                        mixId = MediaItems.mixId(item),
+                        hlsUri = hlsUrl,
+                    )
+                    player.replaceMediaItem(targetIdx, replacement)
+                }
+            }
+        }
     }
 
     private fun restoreQueue(player: Player, app: YtmApp) {
@@ -241,6 +324,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackBridge.smartController = null
         PlaybackBridge.updateSleepTimer(SleepTimerState())
         PlaybackBridge.updateSmartShuffle(false)
+        PlaybackBridge.setRecovering(false)
         serviceScope.cancel()
         smartController.close()
         historyReporter.close()

@@ -348,7 +348,7 @@ fun SettingsScreen(
                         )
                         HorizontalDivider()
                         Text(
-                            "ytm-rs Android ${BuildConfig.VERSION_NAME}",
+                            "Gleo ${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                         )

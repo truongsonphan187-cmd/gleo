@@ -64,7 +64,7 @@ fun MiniPlayerBar(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ArtworkBox(track.displayArtwork, Modifier.size(44.dp), cornerRadius = 8.dp)
+                ArtworkBox(track.artworkFor(226), Modifier.size(44.dp), cornerRadius = 8.dp, targetPx = 226)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -264,7 +264,13 @@ fun NowPlayingScreen(
                             modifier = Modifier.fillMaxSize(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ArtworkBox(track.displayArtwork, Modifier.size(artSide), cornerRadius = 20.dp)
+                            ArtworkBox(
+                                url = track.artworkFor(720),
+                                modifier = Modifier.size(artSide),
+                                cornerRadius = 20.dp,
+                                targetPx = 720,
+                                highQuality = true,
+                            )
                             Spacer(Modifier.width(24.dp))
                             Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                                 PlayerControlsBlock(
@@ -300,7 +306,13 @@ fun NowPlayingScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Spacer(Modifier.height(10.dp))
-                            ArtworkBox(track.displayArtwork, Modifier.size(artSide), cornerRadius = 20.dp)
+                            ArtworkBox(
+                                url = track.artworkFor(720),
+                                modifier = Modifier.size(artSide),
+                                cornerRadius = 20.dp,
+                                targetPx = 720,
+                                highQuality = true,
+                            )
                             Spacer(Modifier.height(22.dp))
                             PlayerControlsBlock(
                                 player = player,
