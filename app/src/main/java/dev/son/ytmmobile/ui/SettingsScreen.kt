@@ -39,6 +39,8 @@ fun SettingsScreen(
     onUpdateSettings: ((SettingsState) -> SettingsState) -> Unit,
     onClearAudioCache: () -> Unit,
     onLanguageChanged: (AppLanguage) -> Unit,
+    checkingUpdate: Boolean = false,
+    onCheckUpdates: () -> Unit = {},
 ) {
     var confirmingSignOut by remember { mutableStateOf(false) }
 
@@ -347,11 +349,27 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         HorizontalDivider()
-                        Text(
-                            "Gleo ${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Gleo ${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            FilledTonalButton(
+                                onClick = onCheckUpdates,
+                                enabled = !checkingUpdate,
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (checkingUpdate) R.string.checking_updates else R.string.check_updates
+                                    )
+                                )
+                            }
+                        }
                         Text(
                             stringResource(R.string.settings_privacy_note),
                             style = MaterialTheme.typography.bodySmall,

@@ -4,9 +4,9 @@ Fast, lightweight, native YouTube Music client for Android written in Kotlin, Je
 
 Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **~4.7 MB** Release APK verified on **Android 16 & Android 17**.
 
-**[Download Gleo v1.0.1 APK (4.69 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.1/Gleo-1.0.1.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
+**[Download Gleo v1.0.2 APK (4.72 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.2/Gleo-1.0.2.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
 
-> **SHA-256 (`Gleo-1.0.1.apk`):** `A773F22918F283CC8FDECC88159FEDD99217125FA103C159346E1F47A3C8E27A`
+> **SHA-256 (`Gleo-1.0.2.apk`):** `2859E83787A97C814892FE0ACD0C6CBF7ECF8978C18AB69CA3419AC816C66023`
 
 <p align="center">
   <img src="docs/home-dark-android16.png" width="240" alt="Gleo Home Dark Mode" />
@@ -23,7 +23,7 @@ Ad-free audio playback, one-time Google sign-in for your personal YouTube Music 
 - **Smart Listening:** Prefer studio album Audio over Music Videos (*Songs, not music videos*), **SponsorBlock** auto-skip for non-music segments, **Volume normalization** (`loudnessDb`), **Gapless & Crossfade** (0–12 s), **Shuffle & Smart Shuffle**, Repeat, full Queue management, and **Sleep Timer**.
 - **Synced Karaoke Lyrics:** Multi-source word-by-word and line-by-line synced lyrics (Better Lyrics proxy, Unison, LRCLib, YouTube Music), tap-to-seek, romanization (CJK/Korean/Cyrillic/Thai…), lyric translation, per-track timing offset, and a lightweight ambient backdrop tinted from album artwork.
 - **Offline Downloads & Audio Cache:** Download single tracks, albums, or auto-synced playlists cleanly inside the app's private storage (audio + cover art + synced lyrics, zero storage permissions required), plus an LRU disk audio cache and Wi-Fi-only download toggle to save 4G/5G data.
-- **Clean Adaptive UI & Bilingual i18n:** Lightweight Material 3 interface (System / Dark / Light) dynamically accented from the playing cover art, with built-in **English** and **Tiếng Việt** language switching.
+- **Clean Adaptive UI, Bilingual i18n & In-App Updates:** Lightweight Material 3 interface (System / Dark / Light) dynamically accented from the playing cover art, built-in **English** and **Tiếng Việt** switching, and zero-server automatic GitHub Releases update checker with SHA-256 verification and one-tap APK install.
 
 ---
 

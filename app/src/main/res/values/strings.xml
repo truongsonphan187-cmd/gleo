@@ -181,4 +181,17 @@
     <string name="guide_body">1. Sign in once in Settings to unlock your personal Home feed, Library, and Radio.\n2. Tap any song to play ad-free in the background with automatic Radio continuation.\n3. Tap the menu icon on any track to queue next, start Radio, or save to a playlist.</string>
     <string name="network_error">Could not load data. Check your internet connection and retry.</string>
     <string name="action_failed">Action failed. Please try again.</string>
+
+    <!-- In-App Updates (GitHub Releases) -->
+    <string name="check_updates">Check for updates</string>
+    <string name="checking_updates">Checking…</string>
+    <string name="up_to_date">You are on the latest version (%1$s).</string>
+    <string name="update_available_title">Update available: Gleo %1$s</string>
+    <string name="update_size_label">Download size: %1$.2f MB</string>
+    <string name="update_now">Update now</string>
+    <string name="update_later">Later</string>
+    <string name="update_skip">Skip version</string>
+    <string name="update_downloading">Downloading update… %1$d%%</string>
+    <string name="update_install_permission">Allow Gleo to install updates, then return to finish installing.</string>
+    <string name="update_failed">Could not download update. Please try again.</string>
 </resources>

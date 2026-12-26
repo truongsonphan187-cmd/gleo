@@ -9,7 +9,10 @@ import dev.son.ytmmobile.YtmApp
 import dev.son.ytmmobile.api.SearchFilter
 import dev.son.ytmmobile.auth.Session
 import dev.son.ytmmobile.model.*
+import dev.son.ytmmobile.update.ReleaseInfo
+import dev.son.ytmmobile.update.UpdateCheckResult
 import kotlinx.coroutines.*
+import java.io.File
 
 enum class MainTab { HOME, EXPLORE, SEARCH, LIBRARY }
 enum class SearchTab { ALL, SONGS, ALBUMS, ARTISTS, PLAYLISTS }
@@ -34,6 +37,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val lyrics = app.lyrics
     val offline = app.offline
     val audioCache = app.audioCache
+    val updater = app.updater
+
+    // In-app GitHub Releases updater state
+    var availableUpdate by mutableStateOf<ReleaseInfo?>(null)
+    var checkingUpdate by mutableStateOf(false)
+    var downloadingUpdate by mutableStateOf(false)
+    var updateProgress by mutableFloatStateOf(0f)
+    var pendingInstallApk by mutableStateOf<File?>(null)
 
     var currentTab by mutableStateOf(MainTab.HOME)
     val backStack = mutableStateListOf<DetailRoute>()
@@ -106,6 +117,55 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumeToast() {
         toastMessage = null
+    }
+
+    // --------------------------------------------------------- App Updates
+
+    fun checkForUpdates(
+        manual: Boolean,
+        upToDateMsg: String? = null,
+        failedMsg: String? = null,
+    ) {
+        if (checkingUpdate || downloadingUpdate) return
+        checkingUpdate = true
+        viewModelScope.launch {
+            val res = updater.checkForUpdate(manual = manual)
+            checkingUpdate = false
+            when (res) {
+                is UpdateCheckResult.Available -> availableUpdate = res.release
+                UpdateCheckResult.UpToDate -> if (manual && upToDateMsg != null) showToast(upToDateMsg)
+                UpdateCheckResult.Failed -> if (manual && failedMsg != null) showToast(failedMsg)
+            }
+        }
+    }
+
+    fun startUpdateDownload(onReady: (File) -> Unit, onFailed: () -> Unit) {
+        val release = availableUpdate ?: return
+        if (downloadingUpdate) return
+        downloadingUpdate = true
+        updateProgress = 0f
+        viewModelScope.launch {
+            runCatching {
+                updater.downloadApk(release) { p -> updateProgress = p }
+            }.onSuccess { file ->
+                downloadingUpdate = false
+                pendingInstallApk = file
+                onReady(file)
+            }.onFailure {
+                downloadingUpdate = false
+                updateProgress = 0f
+                onFailed()
+            }
+        }
+    }
+
+    fun dismissUpdateDialog(skipVersion: Boolean = false) {
+        if (downloadingUpdate) return
+        val cur = availableUpdate
+        if (skipVersion && cur != null) {
+            updater.dismissVersion(cur.version)
+        }
+        availableUpdate = null
     }
 
     // --------------------------------------------------------- Auth & Channels

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -276,6 +277,36 @@ private fun MainShell(
     val downloadStartedMsg = stringResource(R.string.download_started)
     val wifiBlockedMsg = stringResource(R.string.wifi_only_blocked)
     val cacheClearedMsg = stringResource(R.string.cache_cleared)
+    val updateFailedMsg = stringResource(R.string.update_failed)
+    val updatePermMsg = stringResource(R.string.update_install_permission)
+
+    // Quiet automatic check against GitHub Releases (throttled to once every 6 hours)
+    LaunchedEffect(Unit) {
+        delay(2_500L)
+        vm.checkForUpdates(manual = false)
+    }
+
+    val installPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val apk = vm.pendingInstallApk
+        if (apk != null && apk.exists() && vm.updater.canInstallPackages()) {
+            vm.availableUpdate = null
+            runCatching { context.startActivity(vm.updater.installApkIntent(apk)) }
+                .onFailure { vm.showToast(updateFailedMsg) }
+        }
+    }
+
+    fun triggerApkInstall(apk: java.io.File) {
+        if (!vm.updater.canInstallPackages()) {
+            vm.showToast(updatePermMsg)
+            installPermLauncher.launch(vm.updater.unknownSourcesSettingsIntent())
+        } else {
+            vm.availableUpdate = null
+            runCatching { context.startActivity(vm.updater.installApkIntent(apk)) }
+                .onFailure { vm.showToast(updateFailedMsg) }
+        }
+    }
 
     val loginLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -437,6 +468,74 @@ private fun MainShell(
                 }
             },
         )
+    }
+
+    // Automatic / manual GitHub Release update dialog
+    vm.availableUpdate?.let { rel ->
+        if (settingsState.onboardingSeen) {
+            AlertDialog(
+                onDismissRequest = { vm.dismissUpdateDialog(skipVersion = false) },
+                title = { Text(stringResource(R.string.update_available_title, rel.version)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (rel.apkSizeBytes > 0L) {
+                            Text(
+                                text = stringResource(R.string.update_size_label, rel.apkSizeBytes / (1024.0 * 1024.0)),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (vm.downloadingUpdate) {
+                            LinearProgressIndicator(
+                                progress = { vm.updateProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = stringResource(R.string.update_downloading, (vm.updateProgress * 100).toInt()),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else if (rel.releaseNotes.isNotBlank()) {
+                            val summary = rel.releaseNotes
+                                .lineSequence()
+                                .map { it.trim() }
+                                .filter { it.isNotBlank() && !it.startsWith("##") }
+                                .take(6)
+                                .joinToString("\n")
+                            if (summary.isNotBlank()) {
+                                Text(
+                                    text = summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !vm.downloadingUpdate,
+                        onClick = {
+                            vm.startUpdateDownload(
+                                onReady = { apk -> triggerApkInstall(apk) },
+                                onFailed = { vm.showToast(updateFailedMsg) },
+                            )
+                        },
+                    ) { Text(stringResource(R.string.update_now)) }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(
+                            enabled = !vm.downloadingUpdate,
+                            onClick = { vm.dismissUpdateDialog(skipVersion = true) },
+                        ) { Text(stringResource(R.string.update_skip)) }
+                        TextButton(
+                            enabled = !vm.downloadingUpdate,
+                            onClick = { vm.dismissUpdateDialog(skipVersion = false) },
+                        ) { Text(stringResource(R.string.update_later)) }
+                    }
+                },
+            )
+        }
     }
 
     // Track context bottom sheet
@@ -668,6 +767,14 @@ private fun MainShell(
                                 vm.settings.update { it.copy(language = lang) }
                                 onRecreateForLocale()
                             }
+                        },
+                        checkingUpdate = vm.checkingUpdate,
+                        onCheckUpdates = {
+                            vm.checkForUpdates(
+                                manual = true,
+                                upToDateMsg = resources.getString(R.string.up_to_date, BuildConfig.VERSION_NAME),
+                                failedMsg = updateFailedMsg,
+                            )
                         },
                     )
                     else -> DetailScreen(

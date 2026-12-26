@@ -20,6 +20,7 @@ import dev.son.ytmmobile.playback.SmartPlaybackController
 import dev.son.ytmmobile.settings.AppSettings
 import dev.son.ytmmobile.storage.AudioCache
 import dev.son.ytmmobile.storage.OfflineStore
+import dev.son.ytmmobile.update.AppUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +71,8 @@ class YtmApp : Application(), ImageLoaderFactory {
         private set
     lateinit var queuePersistence: QueuePersistence
         private set
+    lateinit var updater: AppUpdater
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -99,6 +102,8 @@ class YtmApp : Application(), ImageLoaderFactory {
             settings = settings,
         )
         queuePersistence = QueuePersistence(this)
+        updater = AppUpdater(this)
+        updater.cleanupOldApks()
         offline.syncKeptPlaylists()
     }
 
