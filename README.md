@@ -1,12 +1,16 @@
+<p align="center">
+  <img src="docs/gleo-logo.png" width="96" alt="Gleo logo" />
+</p>
+
 # Gleo
 
 Fast, lightweight, native YouTube Music client for Android written in Kotlin, Jetpack Compose, and Media3 — inspired by [grapedjuice/ytm-rs](https://github.com/grapedjuice/ytm-rs).
 
-Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **~4.7 MB** Release APK verified on **Android 16 & Android 17**.
+Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **4.92 MB** Release APK verified on **Android 16 & Android 17**.
 
-**[Download Gleo v1.0.3 APK (4.72 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.3/Gleo-1.0.3.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
+**[Download Gleo v1.0.4 APK (4.92 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.4/Gleo-1.0.4.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
 
-> **SHA-256 (`Gleo-1.0.3.apk`):** `2F90F73BB1883F1B5924D7BD9A181F1BB042360992B0189A9C5A0D1235BDEFAA`
+> **SHA-256 (`Gleo-1.0.4.apk`):** `07D1E14F3DC646D005124AF4B2EAC91A4862F459E0DC1604565937C32E0D05EC`
 
 <p align="center">
   <img src="docs/home-dark-android16.png" width="240" alt="Gleo Home Dark Mode" />

@@ -253,7 +253,7 @@ class LyricsRepository(
         private const val LYRICS_PROXY = "https://ytm-rs-lyrics.grapedjuice.workers.dev/"
         private const val UNISON_API = "https://unison.betterlyrics.org/lyrics"
         private const val LRCLIB_SEARCH = "https://lrclib.net/api/search"
-        private const val USER_AGENT = "Gleo/1.0.3 (https://github.com/truongsonphan187-cmd/ytm-rs-android)"
+        private const val USER_AGENT = "Gleo/1.0.4 (https://github.com/truongsonphan187-cmd/ytm-rs-android)"
 
         private val PRIORITY = listOf(
             "bLyrics-richsynced",
