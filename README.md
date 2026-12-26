@@ -8,9 +8,9 @@ Fast, lightweight, native YouTube Music client for Android written in Kotlin, Je
 
 Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **4.92 MB** Release APK verified on **Android 16 & Android 17**.
 
-**[Download Gleo v1.0.4 APK (4.92 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.4/Gleo-1.0.4.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
+**[Download Gleo v1.0.5 APK (4.92 MB)](https://github.com/truongsonphan187-cmd/gleo/releases/download/v1.0.5/Gleo-1.0.5.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/gleo/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
 
-> **SHA-256 (`Gleo-1.0.4.apk`):** `07D1E14F3DC646D005124AF4B2EAC91A4862F459E0DC1604565937C32E0D05EC`
+> **SHA-256 (`Gleo-1.0.5.apk`):** `09F1783A0876BD64291533CC38A830F9669854866209F123655920BAC47843DE`
 
 <p align="center">
   <img src="docs/home-dark-android16.png" width="240" alt="Gleo Home Dark Mode" />
@@ -53,12 +53,12 @@ Requires **JDK 17**, **Android SDK Platform 37.0**, and **Build Tools 36.0.0** (
 On Linux / macOS use `./gradlew` instead of `.\gradlew.bat`.
 
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
-- Release APK (R8 shrunk, ~4.6 MB): `app/build/outputs/apk/release/app-release.apk`
+- Release APK (R8 shrunk, ~4.9 MB): `app/build/outputs/apk/release/app-release.apk`
 - Optional custom release signing: create a local `signing.properties` (git-ignored) containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
 - Live network test suite: set `LIVE_MUSIC_TEST=1` and run `:app:testDebugUnitTest --rerun-tasks`.
 - Instrumentation ExoPlayer tests: install debug + `:app:assembleDebugAndroidTest`, then run:
   ```sh
-  adb shell am instrument -w -e class dev.son.ytmmobile.PlaybackEngineDeviceTest dev.son.ytmmobile.test/androidx.test.runner.AndroidJUnitRunner
+  adb shell am instrument -w -e class dev.son.gleo.PlaybackEngineDeviceTest dev.son.gleo.test/androidx.test.runner.AndroidJUnitRunner
   ```
 
 ## License

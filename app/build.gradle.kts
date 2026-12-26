@@ -13,16 +13,16 @@ val signingProps = Properties().apply {
 }
 
 android {
-    namespace = "dev.son.ytmmobile"
+    namespace = "dev.son.gleo"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.son.ytmmobile"
+        applicationId = "dev.son.gleo"
         minSdk = 28
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 16
-        versionName = "1.0.4"
+        versionCode = 17
+        versionName = "1.0.5"
     }
 
     signingConfigs {
