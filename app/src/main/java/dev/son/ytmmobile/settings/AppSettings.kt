@@ -10,6 +10,7 @@ import java.util.Locale
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 enum class AppLanguage { SYSTEM, VI, EN }
+enum class AudioEnhancerMode { DEFAULT, AIR_RESTORE }
 
 data class SettingsState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -18,6 +19,7 @@ data class SettingsState(
     val preferAudioOverMv: Boolean = true,
     val sponsorBlockEnabled: Boolean = true,
     val volumeNormalization: Boolean = true,
+    val audioEnhancer: AudioEnhancerMode = AudioEnhancerMode.DEFAULT,
     val crossfadeSeconds: Int = 0,
     val cacheLimitMb: Int = 500,
     val wifiOnlyDownloads: Boolean = false,
@@ -52,6 +54,9 @@ class AppSettings(context: Context) {
         preferAudioOverMv = prefs.getBoolean("preferAudioOverMv", true),
         sponsorBlockEnabled = prefs.getBoolean("sponsorBlockEnabled", true),
         volumeNormalization = prefs.getBoolean("volumeNormalization", true),
+        audioEnhancer = runCatching {
+            AudioEnhancerMode.valueOf(prefs.getString("audioEnhancer", AudioEnhancerMode.DEFAULT.name)!!)
+        }.getOrDefault(AudioEnhancerMode.DEFAULT),
         crossfadeSeconds = prefs.getInt("crossfadeSeconds", 0).coerceIn(0, 12),
         cacheLimitMb = prefs.getInt("cacheLimitMb", 500).coerceIn(0, 4096),
         wifiOnlyDownloads = prefs.getBoolean("wifiOnlyDownloads", false),
@@ -68,6 +73,7 @@ class AppSettings(context: Context) {
             putBoolean("preferAudioOverMv", next.preferAudioOverMv)
             putBoolean("sponsorBlockEnabled", next.sponsorBlockEnabled)
             putBoolean("volumeNormalization", next.volumeNormalization)
+            putString("audioEnhancer", next.audioEnhancer.name)
             putInt("crossfadeSeconds", next.crossfadeSeconds)
             putInt("cacheLimitMb", next.cacheLimitMb)
             putBoolean("wifiOnlyDownloads", next.wifiOnlyDownloads)

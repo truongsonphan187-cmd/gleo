@@ -10,6 +10,7 @@ import dev.son.ytmmobile.lyrics.LyricsTranslator
 import dev.son.ytmmobile.lyrics.SyncKind
 import dev.son.ytmmobile.model.Link
 import dev.son.ytmmobile.model.Track
+import dev.son.ytmmobile.playback.AudioEnhancer
 import dev.son.ytmmobile.playback.SkipSegment
 import dev.son.ytmmobile.playback.SmartPlaybackController
 import dev.son.ytmmobile.playback.SponsorBlockClient
@@ -114,6 +115,19 @@ class Phase2LyricsAndSmartTest {
         assertEquals(1.0f, SmartPlaybackController.computeNormalizedGain(6.0f, false), 0.001f)
         val gain6db = SmartPlaybackController.computeNormalizedGain(6.0f, true)
         assertTrue("Expected ~0.50 gain for +6 dB, got $gain6db", gain6db in 0.48f..0.52f)
+    }
+
+    @Test
+    fun airRestoreDspKeepsBassAndVocalsStrictlyFlat() {
+        val lowAndMidBands = AudioEnhancer.AIR_RESTORE_BANDS.filter { it.cutoffHz <= 6_000f }
+        assertTrue("Expected bass/mid bands up to 6 kHz", lowAndMidBands.size >= 3)
+        for (b in lowAndMidBands) {
+            assertEquals("Band ${b.cutoffHz} Hz must stay strictly 0.0 dB", 0.0f, b.gainDb, 0.0001f)
+        }
+        val highBands = AudioEnhancer.AIR_RESTORE_BANDS.filter { it.cutoffHz > 6_000f }
+        assertTrue(highBands.all { it.gainDb in 0.1f..2.5f })
+        assertTrue(AudioEnhancer.AIR_RESTORE_HEADROOM_DB < 0f)
+        assertTrue(AudioEnhancer.LIMITER_THRESHOLD_DB < 0f)
     }
 
     @Test

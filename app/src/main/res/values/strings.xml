@@ -129,6 +129,10 @@
     <string name="settings_sponsorblock_desc">Skip talking intros, skits, and sponsor breaks in music videos.</string>
     <string name="settings_volume_norm">Volume normalization</string>
     <string name="settings_volume_norm_desc">Keep loudness consistent across tracks.</string>
+    <string name="settings_audio_enhancer">Audio clarity (Air restore)</string>
+    <string name="settings_audio_enhancer_desc" formatted="false">DSEE-style hardware DSP: keeps bass &amp; vocals 100% flat while gently restoring upper-treble air and preventing lossy clipping.</string>
+    <string name="audio_enhancer_default">Default</string>
+    <string name="audio_enhancer_air_restore">Air restore</string>
     <string name="settings_crossfade">Crossfade</string>
     <string name="settings_crossfade_off">Off (Gapless)</string>
     <string name="settings_crossfade_sec">%1$ds</string>

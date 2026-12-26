@@ -4,9 +4,9 @@ Fast, lightweight, native YouTube Music client for Android written in Kotlin, Je
 
 Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **~4.7 MB** Release APK verified on **Android 16 & Android 17**.
 
-**[Download Gleo v1.0.2 APK (4.72 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.2/Gleo-1.0.2.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
+**[Download Gleo v1.0.3 APK (4.72 MB)](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases/download/v1.0.3/Gleo-1.0.3.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/ytm-rs-android/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
 
-> **SHA-256 (`Gleo-1.0.2.apk`):** `2859E83787A97C814892FE0ACD0C6CBF7ECF8978C18AB69CA3419AC816C66023`
+> **SHA-256 (`Gleo-1.0.3.apk`):** `2F90F73BB1883F1B5924D7BD9A181F1BB042360992B0189A9C5A0D1235BDEFAA`
 
 <p align="center">
   <img src="docs/home-dark-android16.png" width="240" alt="Gleo Home Dark Mode" />
@@ -20,7 +20,7 @@ Ad-free audio playback, one-time Google sign-in for your personal YouTube Music 
 - **Native InnerTube & 1-time Google Sign-In:** Sign in once with Google (stored encrypted on-device via Android Keystore AES-GCM) to unlock your personalized **Home** feed (Quick picks, Listen again, Mixes, Mood chips), **Library** (Liked songs, Playlists, Saved albums, Subscribed artists, Listening history), **Brand Channel switcher**, playlist creation/editing/reordering, and optional **listening history sync**. Also works without signing in (**Guest mode**).
 - **Explore & Full Search:** New releases, Top Charts, Moods & Genres, and search across Songs, Albums, Artists, and Playlists with Album & Artist detail pages.
 - **Ad-Free Resilient Playback:** Direct `VISIONOS` Opus/AAC streams with `StreamInfo` caching (instant seeks), original audio track selection (`acont=original` to avoid AI dubs), automatic **HLS (`itag 234`)** fallback against HTTP 403 cutoffs, **Made-for-Kids** (`IOS_PRODUCER`) fallback, background playback with lockscreen & Bluetooth controls, and persistent queue across app restarts.
-- **Smart Listening:** Prefer studio album Audio over Music Videos (*Songs, not music videos*), **SponsorBlock** auto-skip for non-music segments, **Volume normalization** (`loudnessDb`), **Gapless & Crossfade** (0–12 s), **Shuffle & Smart Shuffle**, Repeat, full Queue management, and **Sleep Timer**.
+- **Smart Listening & Transparent Audio DSP:** Prefer studio album Audio over Music Videos (*Songs, not music videos*), **SponsorBlock** auto-skip for non-music segments, **Volume normalization** (`loudnessDb`), 2-preset hardware **Audio Clarity / Air Restore** (`DynamicsProcessing` DSEE-style upper-air & anti-clipping restoration keeping 20 Hz–6 kHz strictly 0 dB flat), **Gapless & Crossfade** (0–12 s), **Shuffle & Smart Shuffle**, Repeat, full Queue management, and **Sleep Timer**.
 - **Synced Karaoke Lyrics:** Multi-source word-by-word and line-by-line synced lyrics (Better Lyrics proxy, Unison, LRCLib, YouTube Music), tap-to-seek, romanization (CJK/Korean/Cyrillic/Thai…), lyric translation, per-track timing offset, and a lightweight ambient backdrop tinted from album artwork.
 - **Offline Downloads & Audio Cache:** Download single tracks, albums, or auto-synced playlists cleanly inside the app's private storage (audio + cover art + synced lyrics, zero storage permissions required), plus an LRU disk audio cache and Wi-Fi-only download toggle to save 4G/5G data.
 - **Clean Adaptive UI, Bilingual i18n & In-App Updates:** Lightweight Material 3 interface (System / Dark / Light) dynamically accented from the playing cover art, built-in **English** and **Tiếng Việt** switching, and zero-server automatic GitHub Releases update checker with SHA-256 verification and one-tap APK install.

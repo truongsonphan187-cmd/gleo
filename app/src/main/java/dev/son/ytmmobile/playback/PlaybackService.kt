@@ -30,6 +30,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var radio: AutoRadio
     private lateinit var historyReporter: WatchHistoryReporter
     private lateinit var smartController: SmartPlaybackController
+    private lateinit var audioEnhancer: AudioEnhancer
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var saveJob: Job? = null
     private var prefetchJob: Job? = null
@@ -140,6 +141,8 @@ class PlaybackService : MediaSessionService() {
         smartController = SmartPlaybackController(player, app.api, app.streams, app.settings)
         player.addListener(smartController)
         PlaybackBridge.smartController = smartController
+
+        audioEnhancer = AudioEnhancer(player, app.settings)
 
         serviceScope.launch {
             smartController.sleepTimer.collect { PlaybackBridge.updateSleepTimer(it) }
@@ -326,6 +329,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackBridge.updateSmartShuffle(false)
         PlaybackBridge.setRecovering(false)
         serviceScope.cancel()
+        audioEnhancer.close()
         smartController.close()
         historyReporter.close()
         radio.close()

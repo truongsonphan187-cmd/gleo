@@ -287,7 +287,7 @@ class StreamResolver(
             val aacFormat = selectAudioFormat(formats, 140)
             val aacTrackId = aacFormat?.optJSONObject("audioTrack")?.optString("id")?.ifBlank { null }
 
-            for (tag in listOf(251, 140, 139)) {
+            for (tag in listOf(774, 141, 251, 140, 139)) {
                 if (requiredTag != null && tag != requiredTag) continue
                 val chosen = selectAudioFormat(formats, tag) ?: continue
                 val url = chosen.optString("url")
@@ -300,7 +300,7 @@ class StreamResolver(
                         size = size,
                         durationMs = dur,
                         loudnessDb = extractLoudnessDb(resp, chosen),
-                        opus = tag == 251,
+                        opus = tag == 251 || tag == 774,
                         itag = tag,
                         hlsManifestUrl = hlsManifest,
                         audioTrackId = trackId,

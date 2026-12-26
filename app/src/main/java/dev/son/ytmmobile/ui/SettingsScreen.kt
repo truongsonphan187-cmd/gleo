@@ -20,6 +20,7 @@ import dev.son.ytmmobile.R
 import dev.son.ytmmobile.auth.Session
 import dev.son.ytmmobile.model.Channel
 import dev.son.ytmmobile.settings.AppLanguage
+import dev.son.ytmmobile.settings.AudioEnhancerMode
 import dev.son.ytmmobile.settings.SettingsState
 import dev.son.ytmmobile.settings.ThemeMode
 
@@ -199,6 +200,27 @@ fun SettingsScreen(
                             checked = settings.volumeNormalization,
                             onCheckedChange = { v -> onUpdateSettings { it.copy(volumeNormalization = v) } },
                         )
+                        HorizontalDivider()
+                        Text(stringResource(R.string.settings_audio_enhancer), fontWeight = FontWeight.Medium)
+                        Text(
+                            stringResource(R.string.settings_audio_enhancer_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            val enhancerOptions = listOf(
+                                AudioEnhancerMode.DEFAULT to R.string.audio_enhancer_default,
+                                AudioEnhancerMode.AIR_RESTORE to R.string.audio_enhancer_air_restore,
+                            )
+                            enhancerOptions.forEachIndexed { idx, (mode, label) ->
+                                SegmentedButton(
+                                    selected = settings.audioEnhancer == mode,
+                                    onClick = { onUpdateSettings { it.copy(audioEnhancer = mode) } },
+                                    shape = SegmentedButtonDefaults.itemShape(idx, enhancerOptions.size),
+                                    label = { Text(stringResource(label), maxLines = 1) },
+                                )
+                            }
+                        }
                         HorizontalDivider()
                         Row(
                             modifier = Modifier.fillMaxWidth(),

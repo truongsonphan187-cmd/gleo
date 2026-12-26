@@ -129,6 +129,10 @@
     <string name="settings_sponsorblock_desc">Tự bỏ qua đoạn nói chuyện, quảng cáo chèn trong MV.</string>
     <string name="settings_volume_norm">Chuẩn hóa âm lượng</string>
     <string name="settings_volume_norm_desc">Giữ độ lớn âm thanh đồng đều giữa các bài hát.</string>
+    <string name="settings_audio_enhancer">Phục hồi độ thoáng âm thanh</string>
+    <string name="settings_audio_enhancer_desc" formatted="false">DSP phần cứng kiểu DSEE: giữ nguyên 100% lực bass và chất âm gốc (20 Hz–6 kHz = 0 dB), chỉ bù nhẹ độ thoáng dải cao bị nén và chống vỡ tiếng.</string>
+    <string name="audio_enhancer_default">Mặc định</string>
+    <string name="audio_enhancer_air_restore">Phục hồi độ thoáng</string>
     <string name="settings_crossfade">Chuyển bài êm dần (Crossfade)</string>
     <string name="settings_crossfade_off">Tắt (Gapless)</string>
     <string name="settings_crossfade_sec">%1$d giây</string>
