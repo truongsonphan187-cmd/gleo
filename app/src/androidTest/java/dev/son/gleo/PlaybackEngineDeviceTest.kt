@@ -208,6 +208,7 @@ class PlaybackEngineDeviceTest {
         try {
             val sink = renderersFactory.masteringSink
             assertNotNull("GleoRenderersFactory must expose AudioMasteringSink", sink)
+            sink?.setAuraEnabled(true)
             sink?.snapGain(0.25f)
             sink?.setTargetGain(0.85f, durationMs = 250L)
             player.setMediaItem(MediaItems.fromTrack(seed, QueueMode.LIST))

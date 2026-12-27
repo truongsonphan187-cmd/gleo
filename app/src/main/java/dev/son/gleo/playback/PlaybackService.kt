@@ -23,6 +23,7 @@ import dev.son.gleo.MainActivity
 import dev.son.gleo.PlaybackBridge
 import dev.son.gleo.GleoApp
 import dev.son.gleo.api.StreamResolver
+import dev.son.gleo.settings.AudioEnhancerMode
 import kotlinx.coroutines.*
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -31,8 +32,8 @@ class PlaybackService : MediaSessionService() {
     private lateinit var radio: AutoRadio
     private lateinit var historyReporter: WatchHistoryReporter
     private lateinit var smartController: SmartPlaybackController
-    private lateinit var audioEnhancer: AudioEnhancer
     private lateinit var audioSessionNotifier: AudioSessionNotifier
+    private var masteringSink: AudioMasteringSink? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var saveJob: Job? = null
     private var prefetchJob: Job? = null
@@ -61,6 +62,7 @@ class PlaybackService : MediaSessionService() {
                     if (::smartController.isInitialized) {
                         smartController.noteLoudness(videoId, info.loudnessDb)
                     }
+                    masteringSink?.setAuraSourceProfile(AuraSourceProfile.fromItag(info.itag))
                     lastOpenedStream = videoId to info
                 },
             )
@@ -90,6 +92,8 @@ class PlaybackService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        masteringSink = renderersFactory.masteringSink
+        masteringSink?.setAuraEnabled(app.settings.current.audioEnhancer == AudioEnhancerMode.AURA)
 
         // Explicitly disable hardware audio offload so Samsung One UI never clashes between
         // compressed offload paths, 32-bit float PCM mastering, and DynamicsProcessing DSP.
@@ -163,8 +167,13 @@ class PlaybackService : MediaSessionService() {
         player.addListener(smartController)
         PlaybackBridge.smartController = smartController
 
-        audioEnhancer = AudioEnhancer(player, app.settings)
         audioSessionNotifier = AudioSessionNotifier(this, player)
+
+        serviceScope.launch {
+            app.settings.state.collect { state ->
+                masteringSink?.setAuraEnabled(state.audioEnhancer == AudioEnhancerMode.AURA)
+            }
+        }
 
         serviceScope.launch {
             smartController.sleepTimer.collect { PlaybackBridge.updateSleepTimer(it) }
@@ -202,6 +211,18 @@ class PlaybackService : MediaSessionService() {
                         Player.EVENT_IS_PLAYING_CHANGED,
                     )
                 ) {
+                    val curItem = player.currentMediaItem
+                    if (curItem != null) {
+                        val profile = when {
+                            MediaItems.isHlsFallback(curItem) -> AuraSourceProfile.STANDARD_AAC
+                            lastOpenedStream?.first == curItem.mediaId ->
+                                AuraSourceProfile.fromItag(lastOpenedStream!!.second.itag)
+                            else -> app.streams.cached(curItem.mediaId)
+                                ?.let { AuraSourceProfile.fromItag(it.itag) }
+                                ?: AuraSourceProfile.STANDARD_OPUS
+                        }
+                        masteringSink?.setAuraSourceProfile(profile)
+                    }
                     scheduleDelayedCache(player, app)
                 }
             }
@@ -352,7 +373,6 @@ class PlaybackService : MediaSessionService() {
         PlaybackBridge.setRecovering(false)
         serviceScope.cancel()
         audioSessionNotifier.close()
-        audioEnhancer.close()
         smartController.close()
         historyReporter.close()
         radio.close()

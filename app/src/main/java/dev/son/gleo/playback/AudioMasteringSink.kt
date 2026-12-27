@@ -36,6 +36,8 @@ class AudioMasteringSink(
     delegate: AudioSink,
 ) : ForwardingAudioSink(delegate) {
 
+    val auraEngine: AuraAudioEngine = AuraAudioEngine()
+
     @Volatile
     private var targetGain: Float = 1.0f
 
@@ -58,6 +60,14 @@ class AudioMasteringSink(
     private var stagedPos: Int = 0
     private var stagedLimit: Int = 0
     private var stagedPtsUs: Long = C.TIME_UNSET
+
+    fun setAuraEnabled(enabled: Boolean) {
+        auraEngine.setEnabled(enabled)
+    }
+
+    fun setAuraSourceProfile(profile: AuraSourceProfile) {
+        auraEngine.setSourceProfile(profile)
+    }
 
     /**
      * Smoothly ramps the mastering gain toward [gain] over [durationMs] (per-frame on the audio thread).
@@ -89,6 +99,7 @@ class AudioMasteringSink(
             sampleRate = inputFormat.sampleRate.coerceAtLeast(8_000)
             channelCount = inputFormat.channelCount.coerceAtLeast(1)
             pcmEncoding = inputFormat.pcmEncoding
+            auraEngine.configure(sampleRate, channelCount)
             if (pcmEncoding == C.ENCODING_PCM_16BIT) {
                 val floatCandidate = inputFormat.buildUpon()
                     .setPcmEncoding(C.ENCODING_PCM_FLOAT)
@@ -142,6 +153,7 @@ class AudioMasteringSink(
             val rampFrames = (sampleRate * (rampDurationMs / 1000f)).coerceAtLeast(1f)
             val maxStep = (abs(dstGain - currentGain) / rampFrames).coerceAtLeast(MIN_STEP_PER_FRAME)
 
+            val activeAura = if (auraEngine.isProcessingNeeded()) auraEngine else null
             currentGain = when {
                 isFloat -> processFloatPcm(
                     src = buffer,
@@ -150,6 +162,7 @@ class AudioMasteringSink(
                     startGain = currentGain,
                     targetGain = dstGain,
                     stepPerFrame = maxStep,
+                    aura = activeAura,
                 )
                 upgradeInt16ToFloat -> processInt16ToFloatPcm(
                     src = buffer,
@@ -158,6 +171,7 @@ class AudioMasteringSink(
                     startGain = currentGain,
                     targetGain = dstGain,
                     stepPerFrame = maxStep,
+                    aura = activeAura,
                 )
                 else -> processInt16Pcm(
                     src = buffer,
@@ -166,6 +180,7 @@ class AudioMasteringSink(
                     startGain = currentGain,
                     targetGain = dstGain,
                     stepPerFrame = maxStep,
+                    aura = activeAura,
                 )
             }
             workBuf.flip()
@@ -186,16 +201,19 @@ class AudioMasteringSink(
 
     override fun handleDiscontinuity() {
         clearStaging()
+        auraEngine.resetState()
         super.handleDiscontinuity()
     }
 
     override fun flush() {
         clearStaging()
+        auraEngine.resetState()
         super.flush()
     }
 
     override fun reset() {
         clearStaging()
+        auraEngine.resetState()
         currentGain = targetGain
         pendingSnapGain = Float.NaN
         pcmEncoding = C.ENCODING_INVALID
@@ -257,6 +275,7 @@ class AudioMasteringSink(
             startGain: Float,
             targetGain: Float,
             stepPerFrame: Float,
+            aura: AuraAudioEngine? = null,
         ): Float {
             val order = src.order()
             dst.order(order)
@@ -270,10 +289,16 @@ class AudioMasteringSink(
 
             for (frame in 0 until frameCount) {
                 g = stepGain(g, targetGain, stepPerFrame)
+                val wetMix = aura?.advanceFrameMix() ?: 0f
                 for (c in 0 until ch) {
                     val sample = src.getFloat(offset)
                     val scaled = if (sample.isFinite()) sample * g else 0f
-                    dst.putFloat(softLimitPeak(scaled))
+                    val shaped = if (aura != null && wetMix > 0f) {
+                        aura.processSample(c, scaled, wetMix)
+                    } else {
+                        scaled
+                    }
+                    dst.putFloat(softLimitPeak(shaped))
                     offset += 4
                 }
             }
@@ -292,6 +317,7 @@ class AudioMasteringSink(
             startGain: Float,
             targetGain: Float,
             stepPerFrame: Float,
+            aura: AuraAudioEngine? = null,
         ): Float {
             val order = src.order()
             dst.order(order)
@@ -305,9 +331,16 @@ class AudioMasteringSink(
 
             for (frame in 0 until frameCount) {
                 g = stepGain(g, targetGain, stepPerFrame)
+                val wetMix = aura?.advanceFrameMix() ?: 0f
                 for (c in 0 until ch) {
                     val raw = src.getShort(offset).toFloat() / 32768f
-                    dst.putFloat(softLimitPeak(raw * g))
+                    val scaled = raw * g
+                    val shaped = if (aura != null && wetMix > 0f) {
+                        aura.processSample(c, scaled, wetMix)
+                    } else {
+                        scaled
+                    }
+                    dst.putFloat(softLimitPeak(shaped))
                     offset += 2
                 }
             }
@@ -321,6 +354,7 @@ class AudioMasteringSink(
             startGain: Float,
             targetGain: Float,
             stepPerFrame: Float,
+            aura: AuraAudioEngine? = null,
         ): Float {
             val order = src.order()
             dst.order(order)
@@ -334,9 +368,16 @@ class AudioMasteringSink(
 
             for (frame in 0 until frameCount) {
                 g = stepGain(g, targetGain, stepPerFrame)
+                val wetMix = aura?.advanceFrameMix() ?: 0f
                 for (c in 0 until ch) {
                     val raw = src.getShort(offset).toFloat() / 32768f
-                    val limited = softLimitPeak(raw * g)
+                    val scaled = raw * g
+                    val shaped = if (aura != null && wetMix > 0f) {
+                        aura.processSample(c, scaled, wetMix)
+                    } else {
+                        scaled
+                    }
+                    val limited = softLimitPeak(shaped)
                     val out = (limited * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
                     dst.putShort(out)
                     offset += 2

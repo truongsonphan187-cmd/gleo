@@ -10,7 +10,8 @@ import dev.son.gleo.lyrics.LyricsTranslator
 import dev.son.gleo.lyrics.SyncKind
 import dev.son.gleo.model.Link
 import dev.son.gleo.model.Track
-import dev.son.gleo.playback.AudioEnhancer
+import dev.son.gleo.playback.AuraAudioEngine
+import dev.son.gleo.playback.AuraSourceProfile
 import dev.son.gleo.playback.SkipSegment
 import dev.son.gleo.playback.SmartPlaybackController
 import dev.son.gleo.playback.SponsorBlockClient
@@ -118,16 +119,19 @@ class Phase2LyricsAndSmartTest {
     }
 
     @Test
-    fun airRestoreDspKeepsBassAndVocalsStrictlyFlat() {
-        val lowAndMidBands = AudioEnhancer.AIR_RESTORE_BANDS.filter { it.cutoffHz <= 6_000f }
-        assertTrue("Expected bass/mid bands up to 6 kHz", lowAndMidBands.size >= 3)
-        for (b in lowAndMidBands) {
-            assertEquals("Band ${b.cutoffHz} Hz must stay strictly 0.0 dB", 0.0f, b.gainDb, 0.0001f)
-        }
-        val highBands = AudioEnhancer.AIR_RESTORE_BANDS.filter { it.cutoffHz > 6_000f }
-        assertTrue(highBands.all { it.gainDb in 0.1f..2.5f })
-        assertTrue(AudioEnhancer.AIR_RESTORE_HEADROOM_DB < 0f)
-        assertTrue(AudioEnhancer.LIMITER_THRESHOLD_DB < 0f)
+    fun gleoAuraAdaptsStrengthToStreamBitrate() {
+        val aac128 = AuraSourceProfile.fromItag(140)
+        val hls234 = AuraSourceProfile.fromItag(234)
+        val opus251 = AuraSourceProfile.fromItag(251)
+        val premium774 = AuraSourceProfile.fromItag(774)
+        assertEquals(AuraSourceProfile.STANDARD_AAC, aac128)
+        assertEquals(AuraSourceProfile.STANDARD_AAC, hls234)
+        assertEquals(AuraSourceProfile.STANDARD_OPUS, opus251)
+        assertEquals(AuraSourceProfile.HIGH_BITRATE, premium774)
+        assertTrue(aac128.airIntensity > opus251.airIntensity)
+        assertTrue(opus251.airIntensity > premium774.airIntensity)
+        assertTrue(AuraAudioEngine.AIR_HIGHPASS_HZ >= 12_000.0)
+        assertTrue(AuraAudioEngine.TRANSIENT_HIGHPASS_HZ >= 5_500.0)
     }
 
     @Test

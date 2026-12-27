@@ -10,7 +10,7 @@ import java.util.Locale
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 enum class AppLanguage { SYSTEM, VI, EN }
-enum class AudioEnhancerMode { DEFAULT, AIR_RESTORE }
+enum class AudioEnhancerMode { DEFAULT, AURA }
 
 data class SettingsState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -54,9 +54,11 @@ class AppSettings(context: Context) {
         preferAudioOverMv = prefs.getBoolean("preferAudioOverMv", true),
         sponsorBlockEnabled = prefs.getBoolean("sponsorBlockEnabled", true),
         volumeNormalization = prefs.getBoolean("volumeNormalization", true),
-        audioEnhancer = runCatching {
-            AudioEnhancerMode.valueOf(prefs.getString("audioEnhancer", AudioEnhancerMode.DEFAULT.name)!!)
-        }.getOrDefault(AudioEnhancerMode.DEFAULT),
+        audioEnhancer = when (val raw = prefs.getString("audioEnhancer", AudioEnhancerMode.DEFAULT.name)) {
+            "AURA", "AIR_RESTORE" -> AudioEnhancerMode.AURA
+            else -> runCatching { AudioEnhancerMode.valueOf(raw ?: AudioEnhancerMode.DEFAULT.name) }
+                .getOrDefault(AudioEnhancerMode.DEFAULT)
+        },
         crossfadeSeconds = prefs.getInt("crossfadeSeconds", 0).coerceIn(0, 12),
         cacheLimitMb = prefs.getInt("cacheLimitMb", 500).coerceIn(0, 4096),
         wifiOnlyDownloads = prefs.getBoolean("wifiOnlyDownloads", false),

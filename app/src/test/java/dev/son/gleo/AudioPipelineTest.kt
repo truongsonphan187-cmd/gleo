@@ -11,11 +11,17 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import dev.son.gleo.api.StreamResolver
 import dev.son.gleo.playback.AudioMasteringSink
+import dev.son.gleo.playback.AuraAudioEngine
+import dev.son.gleo.playback.AuraSourceProfile
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class AudioPipelineTest {
@@ -221,6 +227,113 @@ class AudioPipelineTest {
             "https://m.googlevideo.com/234/en.m3u8",
             StreamResolver.selectBestHlsAudioPlaylist(standardMaster, "en-US.4"),
         )
+    }
+
+    @Test
+    fun gleoAuraKeepsBassAndVocalsFlatWithin005dBAndZeroSilenceHiss() {
+        val fs = 48_000
+        val engine = AuraAudioEngine().apply {
+            configure(fs, 2)
+            setSourceProfile(AuraSourceProfile.STANDARD_AAC)
+            setEnabled(true)
+            resetState()
+        }
+
+        // 1. Silence must produce strictly 0.0f (no hiss floor)
+        repeat(1000) {
+            val wet = engine.advanceFrameMix()
+            assertEquals(0f, engine.processSample(0, 0f, wet), 0f)
+            assertEquals(0f, engine.processSample(1, 0f, wet), 0f)
+        }
+
+        // 2. Measure bass (80 Hz) & core vocal (1000 Hz): RMS gain must stay within +/-0.05 dB
+        for (freq in listOf(80.0, 250.0, 1_000.0)) {
+            engine.resetState()
+            var inSq = 0.0
+            var outSq = 0.0
+            val total = 4800 // 100 ms
+            val skip = 1200  // skip initial filter settle
+            for (n in 0 until total) {
+                val x = (0.35 * sin(2.0 * PI * freq * n / fs)).toFloat()
+                val wet = engine.advanceFrameMix()
+                val y = engine.processSample(0, x, wet)
+                if (n >= skip) {
+                    inSq += x * x
+                    outSq += y * y
+                }
+            }
+            val ratio = sqrt(outSq / inSq)
+            assertTrue(
+                "Gleo AURA altered $freq Hz level by ratio=$ratio (must stay 0.994..1.006, i.e. +-0.05 dB)",
+                ratio in 0.994..1.006,
+            )
+        }
+    }
+
+    @Test
+    fun gleoAuraRegenerates15kHzAirFrom75kHzAndTamesHarshness() {
+        val fs = 48_000
+        val engine = AuraAudioEngine().apply {
+            configure(fs, 2)
+            setSourceProfile(AuraSourceProfile.STANDARD_AAC)
+            setEnabled(true)
+            resetState()
+        }
+
+        // Feed a pure 7.5 kHz sine wave (simulating 128k audio cut off below 15 kHz)
+        // and measure DFT energy at 15.0 kHz (the regenerated 2nd-harmonic upper-air!).
+        val total = 4800
+        val start = 2400
+        val count = total - start
+        var cos15 = 0.0
+        var sin15 = 0.0
+        var cos75 = 0.0
+        var sin75 = 0.0
+        for (n in 0 until total) {
+            val x = (0.25 * sin(2.0 * PI * 7_500.0 * n / fs)).toFloat()
+            val wet = engine.advanceFrameMix()
+            val y = engine.processSample(0, x, wet)
+            if (n >= start) {
+                val k = n - start
+                val w15 = 2.0 * PI * 15_000.0 * k / fs
+                val w75 = 2.0 * PI * 7_500.0 * k / fs
+                cos15 += y * cos(w15)
+                sin15 += y * sin(w15)
+                cos75 += y * cos(w75)
+                sin75 += y * sin(w75)
+            }
+        }
+        val mag15 = 2.0 * sqrt(cos15 * cos15 + sin15 * sin15) / count
+        val mag75 = 2.0 * sqrt(cos75 * cos75 + sin75 * sin75) / count
+
+        // Regenerated 15 kHz harmonic air should be clearly present yet subtle (0.008..0.05)
+        assertTrue("Expected regenerated 15 kHz air harmonic, got $mag15", mag15 in 0.008..0.05)
+        // Dynamic De-Harsh should gently tame an isolated harsh 7.5 kHz sine below its 0.25 input
+        assertTrue("Expected Dynamic De-Harsh to tame isolated 7.5 kHz harsh spike (< 0.245), got $mag75", mag75 < 0.245)
+        assertTrue("De-Harsh should remain gentle (> 0.18), got $mag75", mag75 > 0.18)
+    }
+
+    @Test
+    fun gleoAuraTransientClarityAndMultiSampleRateStability() {
+        for (fs in listOf(22_050, 44_100, 48_000, 96_000)) {
+            val engine = AuraAudioEngine().apply {
+                configure(fs, 2)
+                setSourceProfile(AuraSourceProfile.STANDARD_AAC)
+                setEnabled(true)
+                resetState()
+            }
+            // Feed a sharp 8 kHz percussive burst after silence and verify finite, bounded output
+            var maxPeak = 0f
+            for (n in 0 until (fs / 10)) {
+                val x = if (n > fs / 40) (0.3 * sin(2.0 * PI * 8_000.0 * n / fs)).toFloat() else 0f
+                val wet = engine.advanceFrameMix()
+                val yL = engine.processSample(0, x, wet)
+                val yR = engine.processSample(1, -x, wet)
+                assertTrue("Non-finite output at $fs Hz", yL.isFinite() && yR.isFinite())
+                maxPeak = maxOf(maxPeak, abs(yL), abs(yR))
+            }
+            assertTrue("Output peak runaway at $fs Hz: $maxPeak", maxPeak in 0.25f..0.60f)
+        }
     }
 
     private class FakeAudioSink : AudioSink {
