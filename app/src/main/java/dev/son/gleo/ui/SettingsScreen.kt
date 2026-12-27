@@ -214,7 +214,7 @@ fun SettingsScreen(
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             val enhancerOptions = listOf(
                                 AudioEnhancerMode.DEFAULT to R.string.audio_enhancer_default,
-                                AudioEnhancerMode.AURA to R.string.audio_enhancer_aura,
+                                AudioEnhancerMode.HFR_X to R.string.audio_enhancer_hfrx,
                             )
                             enhancerOptions.forEachIndexed { idx, (mode, label) ->
                                 SegmentedButton(

@@ -11,8 +11,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import dev.son.gleo.api.StreamResolver
 import dev.son.gleo.playback.AudioMasteringSink
-import dev.son.gleo.playback.AuraAudioEngine
-import dev.son.gleo.playback.AuraSourceProfile
+import dev.son.gleo.playback.HfrxAudioEngine
+import dev.son.gleo.playback.HfrxSourceProfile
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -230,11 +230,11 @@ class AudioPipelineTest {
     }
 
     @Test
-    fun gleoAuraKeepsBassAndVocalsFlatWithin005dBAndZeroSilenceHiss() {
+    fun gleoHfrxKeepsBassAndVocalsFlatWithin005dBAndZeroSilenceHiss() {
         val fs = 48_000
-        val engine = AuraAudioEngine().apply {
+        val engine = HfrxAudioEngine().apply {
             configure(fs, 2)
-            setSourceProfile(AuraSourceProfile.STANDARD_AAC)
+            setSourceProfile(HfrxSourceProfile.STANDARD_AAC)
             setEnabled(true)
             resetState()
         }
@@ -264,18 +264,18 @@ class AudioPipelineTest {
             }
             val ratio = sqrt(outSq / inSq)
             assertTrue(
-                "Gleo AURA altered $freq Hz level by ratio=$ratio (must stay 0.994..1.006, i.e. +-0.05 dB)",
+                "Gleo HFR-X altered $freq Hz level by ratio=$ratio (must stay 0.994..1.006, i.e. +-0.05 dB)",
                 ratio in 0.994..1.006,
             )
         }
     }
 
     @Test
-    fun gleoAuraRegenerates15kHzAirFrom75kHzAndTamesHarshness() {
+    fun gleoHfrxRegenerates15kHzAirFrom75kHzAndTamesHarshness() {
         val fs = 48_000
-        val engine = AuraAudioEngine().apply {
+        val engine = HfrxAudioEngine().apply {
             configure(fs, 2)
-            setSourceProfile(AuraSourceProfile.STANDARD_AAC)
+            setSourceProfile(HfrxSourceProfile.STANDARD_AAC)
             setEnabled(true)
             resetState()
         }
@@ -314,11 +314,11 @@ class AudioPipelineTest {
     }
 
     @Test
-    fun gleoAuraTransientClarityAndMultiSampleRateStability() {
+    fun gleoHfrxTransientClarityAndMultiSampleRateStability() {
         for (fs in listOf(22_050, 44_100, 48_000, 96_000)) {
-            val engine = AuraAudioEngine().apply {
+            val engine = HfrxAudioEngine().apply {
                 configure(fs, 2)
-                setSourceProfile(AuraSourceProfile.STANDARD_AAC)
+                setSourceProfile(HfrxSourceProfile.STANDARD_AAC)
                 setEnabled(true)
                 resetState()
             }

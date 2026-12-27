@@ -129,10 +129,10 @@
     <string name="settings_sponsorblock_desc">Skip talking intros, skits, and sponsor breaks in music videos.</string>
     <string name="settings_volume_norm">Volume normalization</string>
     <string name="settings_volume_norm_desc">Keep loudness consistent across tracks.</string>
-    <string name="settings_audio_enhancer">Sound engine (Gleo AURA)</string>
-    <string name="settings_audio_enhancer_desc" formatted="false">AURA (Adaptive Upper-air Restoration Audio): 32-bit float engine that regenerates compressed 13–20 kHz air, restores micro-transients, and dynamically tames harshness while keeping bass &amp; vocals 100% flat.\nTip: turn off Dolby Atmos, UHQ Upscaler, and Sony DSEE when using Gleo AURA.</string>
+    <string name="settings_audio_enhancer">Sound engine (Gleo HFR-X)</string>
+    <string name="settings_audio_enhancer_desc" formatted="false">HFR-X (High-Frequency Reconstruction eXtended): 32-bit float DSP that regenerates compressed 13–20 kHz harmonics, restores micro-transients, and dynamically tames harshness while keeping bass &amp; vocals 100% flat.\nTip: turn off Dolby Atmos, UHQ Upscaler, and Sony DSEE when using Gleo HFR-X.</string>
     <string name="audio_enhancer_default">Default</string>
-    <string name="audio_enhancer_aura">Gleo AURA</string>
+    <string name="audio_enhancer_hfrx">Gleo HFR-X</string>
     <string name="settings_crossfade">Crossfade</string>
     <string name="settings_crossfade_off">Off (Gapless)</string>
     <string name="settings_crossfade_sec">%1$ds</string>

@@ -10,8 +10,8 @@ import dev.son.gleo.lyrics.LyricsTranslator
 import dev.son.gleo.lyrics.SyncKind
 import dev.son.gleo.model.Link
 import dev.son.gleo.model.Track
-import dev.son.gleo.playback.AuraAudioEngine
-import dev.son.gleo.playback.AuraSourceProfile
+import dev.son.gleo.playback.HfrxAudioEngine
+import dev.son.gleo.playback.HfrxSourceProfile
 import dev.son.gleo.playback.SkipSegment
 import dev.son.gleo.playback.SmartPlaybackController
 import dev.son.gleo.playback.SponsorBlockClient
@@ -119,19 +119,19 @@ class Phase2LyricsAndSmartTest {
     }
 
     @Test
-    fun gleoAuraAdaptsStrengthToStreamBitrate() {
-        val aac128 = AuraSourceProfile.fromItag(140)
-        val hls234 = AuraSourceProfile.fromItag(234)
-        val opus251 = AuraSourceProfile.fromItag(251)
-        val premium774 = AuraSourceProfile.fromItag(774)
-        assertEquals(AuraSourceProfile.STANDARD_AAC, aac128)
-        assertEquals(AuraSourceProfile.STANDARD_AAC, hls234)
-        assertEquals(AuraSourceProfile.STANDARD_OPUS, opus251)
-        assertEquals(AuraSourceProfile.HIGH_BITRATE, premium774)
+    fun gleoHfrxAdaptsStrengthToStreamBitrate() {
+        val aac128 = HfrxSourceProfile.fromItag(140)
+        val hls234 = HfrxSourceProfile.fromItag(234)
+        val opus251 = HfrxSourceProfile.fromItag(251)
+        val premium774 = HfrxSourceProfile.fromItag(774)
+        assertEquals(HfrxSourceProfile.STANDARD_AAC, aac128)
+        assertEquals(HfrxSourceProfile.STANDARD_AAC, hls234)
+        assertEquals(HfrxSourceProfile.STANDARD_OPUS, opus251)
+        assertEquals(HfrxSourceProfile.HIGH_BITRATE, premium774)
         assertTrue(aac128.airIntensity > opus251.airIntensity)
         assertTrue(opus251.airIntensity > premium774.airIntensity)
-        assertTrue(AuraAudioEngine.AIR_HIGHPASS_HZ >= 12_000.0)
-        assertTrue(AuraAudioEngine.TRANSIENT_HIGHPASS_HZ >= 5_500.0)
+        assertTrue(HfrxAudioEngine.AIR_HIGHPASS_HZ >= 12_000.0)
+        assertTrue(HfrxAudioEngine.TRANSIENT_HIGHPASS_HZ >= 5_500.0)
     }
 
     @Test

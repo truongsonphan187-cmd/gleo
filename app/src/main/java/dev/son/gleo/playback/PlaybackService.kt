@@ -62,7 +62,7 @@ class PlaybackService : MediaSessionService() {
                     if (::smartController.isInitialized) {
                         smartController.noteLoudness(videoId, info.loudnessDb)
                     }
-                    masteringSink?.setAuraSourceProfile(AuraSourceProfile.fromItag(info.itag))
+                    masteringSink?.setHfrxSourceProfile(HfrxSourceProfile.fromItag(info.itag))
                     lastOpenedStream = videoId to info
                 },
             )
@@ -93,7 +93,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         masteringSink = renderersFactory.masteringSink
-        masteringSink?.setAuraEnabled(app.settings.current.audioEnhancer == AudioEnhancerMode.AURA)
+        masteringSink?.setHfrxEnabled(app.settings.current.audioEnhancer == AudioEnhancerMode.HFR_X)
 
         // Explicitly disable hardware audio offload so Samsung One UI never clashes between
         // compressed offload paths, 32-bit float PCM mastering, and DynamicsProcessing DSP.
@@ -171,7 +171,7 @@ class PlaybackService : MediaSessionService() {
 
         serviceScope.launch {
             app.settings.state.collect { state ->
-                masteringSink?.setAuraEnabled(state.audioEnhancer == AudioEnhancerMode.AURA)
+                masteringSink?.setHfrxEnabled(state.audioEnhancer == AudioEnhancerMode.HFR_X)
             }
         }
 
@@ -214,14 +214,14 @@ class PlaybackService : MediaSessionService() {
                     val curItem = player.currentMediaItem
                     if (curItem != null) {
                         val profile = when {
-                            MediaItems.isHlsFallback(curItem) -> AuraSourceProfile.STANDARD_AAC
+                            MediaItems.isHlsFallback(curItem) -> HfrxSourceProfile.STANDARD_AAC
                             lastOpenedStream?.first == curItem.mediaId ->
-                                AuraSourceProfile.fromItag(lastOpenedStream!!.second.itag)
+                                HfrxSourceProfile.fromItag(lastOpenedStream!!.second.itag)
                             else -> app.streams.cached(curItem.mediaId)
-                                ?.let { AuraSourceProfile.fromItag(it.itag) }
-                                ?: AuraSourceProfile.STANDARD_OPUS
+                                ?.let { HfrxSourceProfile.fromItag(it.itag) }
+                                ?: HfrxSourceProfile.STANDARD_OPUS
                         }
-                        masteringSink?.setAuraSourceProfile(profile)
+                        masteringSink?.setHfrxSourceProfile(profile)
                     }
                     scheduleDelayedCache(player, app)
                 }

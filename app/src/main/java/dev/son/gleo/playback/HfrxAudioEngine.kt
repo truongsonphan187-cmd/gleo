@@ -8,10 +8,10 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Source stream quality profile used by **Gleo AURA** to adapt restoration strength
+ * Source stream quality profile used by **Gleo HFR-X** to adapt reconstruction strength
  * automatically based on the active YouTube Music stream bitrate/codec.
  */
-enum class AuraSourceProfile(
+enum class HfrxSourceProfile(
     val airIntensity: Float,
     val transientIntensity: Float,
 ) {
@@ -28,7 +28,7 @@ enum class AuraSourceProfile(
     HIGH_BITRATE(airIntensity = 0.35f, transientIntensity = 0.45f);
 
     companion object {
-        fun fromItag(itag: Int): AuraSourceProfile = when (itag) {
+        fun fromItag(itag: Int): HfrxSourceProfile = when (itag) {
             774, 141, 235 -> HIGH_BITRATE
             251 -> STANDARD_OPUS
             140, 234 -> STANDARD_AAC
@@ -39,33 +39,34 @@ enum class AuraSourceProfile(
 }
 
 /**
- * **Gleo AURA** — *Adaptive Upper-air Restoration Audio*
+ * **Gleo HFR-X** — *High-Frequency Reconstruction eXtended*
  *
- * Pure 32-bit IEEE float, zero-allocation real-time psychoacoustic restoration engine running
+ * Pure 32-bit IEEE float, zero-allocation real-time psychoacoustic reconstruction engine running
  * directly inside [AudioMasteringSink] (before the -0.20 dBFS Bluetooth true-peak soft-limiter
  * and Android's 32-bit float AudioFlinger mixer).
  *
  * Design invariant: **0.00 dB tonal coloration across 20 Hz - 5 kHz** (bass punch, sub-bass
- * weight, and vocal body remain mathematically untouched):
- * 1. **Bitrate-Adaptive Harmonic Air Synthesis (13-20 kHz):** Isolates the intact upper-mid
+ * weight, and vocal body remain mathematically untouched within +/-0.05 dB):
+ * 1. **Bitrate-Adaptive HFR Harmonic Synthesis (13-20 kHz):** Isolates the intact upper-mid
  *    harmonic band (`5.2-9.8 kHz`), generates alias-free, signal-tracking 2nd harmonics
- *    (`10.4-19.6 kHz < Nyquist` even at 44.1 kHz!) with quadratic silence gating (zero hiss),
- *    strictly high-passed above `12.8 kHz` (`-12 dB/oct`) so vocals and sibilance stay pure.
- * 2. **Micro-Transient Clarity (> 5.8 kHz):** Fast-vs-slow envelope transient detector restores
- *    the crisp leading attack (~6-8 ms) of hi-hats, acoustic plucks, and percussion smeared by
- *    lossy MDCT compression, with 0.0 dB effect on sustained vocals or bass.
- * 3. **Dynamic De-Harsh (6.5-8.5 kHz):** Zero-phase-aligned dynamic bell cut (`7.4 kHz, Q=2.4`)
- *    that rests at `0.0 dB` during normal passages and gently tames piercing digital/Bluetooth
- *    sibilance spikes (`-0.5` to `-2.0 dB`) for fatigue-free listening.
- * 4. **Click-free A/B toggling:** Smooth 30 ms wet/dry mix ramp when toggling Default <-> AURA.
+ *    (`10.4-19.6 kHz < Nyquist` even at 44.1 kHz!) with quadratic silence gating (zero hiss)
+ *    and transient denominator flooring (zero onset overshoot), strictly high-passed above
+ *    `12.8 kHz` (`-12 dB/oct`) so vocals and sibilance stay pure.
+ * 2. **Extended Micro-Transient Clarity (> 5.8 kHz):** Fast-vs-slow envelope transient detector
+ *    restores the crisp leading attack (~6-8 ms) of hi-hats, acoustic plucks, and percussion
+ *    smeared by lossy MDCT compression, with 0.0 dB effect on sustained vocals or bass.
+ * 3. **Extended Dynamic De-Harsh (6.5-8.5 kHz):** Zero-phase-aligned dynamic bell cut
+ *    (`7.4 kHz, Q=2.4`) that rests at `0.0 dB` during normal passages and gently tames piercing
+ *    digital/Bluetooth sibilance spikes (`-0.5` to `-2.0 dB`) for fatigue-free listening.
+ * 4. **Click-free A/B toggling:** Smooth 30 ms wet/dry mix ramp when toggling Default <-> HFR-X.
  */
-class AuraAudioEngine {
+class HfrxAudioEngine {
 
     @Volatile
     private var targetWetMix: Float = 0f
 
     @Volatile
-    private var sourceProfile: AuraSourceProfile = AuraSourceProfile.STANDARD_OPUS
+    private var sourceProfile: HfrxSourceProfile = HfrxSourceProfile.STANDARD_OPUS
 
     // Audio-thread state only (zero allocations during processSample)
     private var sampleRate: Int = 48_000
@@ -97,7 +98,7 @@ class AuraAudioEngine {
         targetWetMix = if (enabled) 1f else 0f
     }
 
-    fun setSourceProfile(profile: AuraSourceProfile) {
+    fun setSourceProfile(profile: HfrxSourceProfile) {
         sourceProfile = profile
     }
 
@@ -110,7 +111,7 @@ class AuraAudioEngine {
             for (ch in channels) ch.reset()
         }
 
-        // Only run ultrasonic restoration when Nyquist >= 16 kHz (all 32 / 44.1 / 48 / 96 kHz streams).
+        // Only run ultrasonic reconstruction when Nyquist >= 16 kHz (all 32 / 44.1 / 48 / 96 kHz streams).
         activeForRate = sampleRate >= MIN_ACTIVE_SAMPLE_RATE
         wetMixStep = 1f / (sampleRate * (TOGGLE_RAMP_MS / 1000f)).coerceAtLeast(1f)
 
@@ -152,8 +153,8 @@ class AuraAudioEngine {
     }
 
     /**
-     * Fast check before entering per-sample DSP loops: returns true only when AURA is enabled
-     * or smoothly ramping out, and the stream sample rate supports ultrasonic restoration.
+     * Fast check before entering per-sample DSP loops: returns true only when HFR-X is enabled
+     * or smoothly ramping out, and the stream sample rate supports ultrasonic reconstruction.
      */
     fun isProcessingNeeded(): Boolean =
         activeForRate && (targetWetMix > 0f || currentWetMix > 0f)
@@ -186,7 +187,7 @@ class AuraAudioEngine {
         val st = channels[channelIndex]
         val profile = sourceProfile
 
-        // 1. Bitrate-Adaptive Harmonic Air Synthesis (pure 2nd harmonic -> 13-20 kHz, zero aliasing).
+        // 1. Bitrate-Adaptive HFR Harmonic Synthesis (pure 2nd harmonic -> 13-20 kHz, zero aliasing).
         // Floor denominator with 0.65 * |driver| so sudden attacks out of silence never overshoot.
         val driver = st.bpDriver.process(x)
         val absDriver = abs(driver)

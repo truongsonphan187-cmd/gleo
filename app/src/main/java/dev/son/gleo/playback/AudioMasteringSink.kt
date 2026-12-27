@@ -36,7 +36,7 @@ class AudioMasteringSink(
     delegate: AudioSink,
 ) : ForwardingAudioSink(delegate) {
 
-    val auraEngine: AuraAudioEngine = AuraAudioEngine()
+    val hfrxEngine: HfrxAudioEngine = HfrxAudioEngine()
 
     @Volatile
     private var targetGain: Float = 1.0f
@@ -61,12 +61,12 @@ class AudioMasteringSink(
     private var stagedLimit: Int = 0
     private var stagedPtsUs: Long = C.TIME_UNSET
 
-    fun setAuraEnabled(enabled: Boolean) {
-        auraEngine.setEnabled(enabled)
+    fun setHfrxEnabled(enabled: Boolean) {
+        hfrxEngine.setEnabled(enabled)
     }
 
-    fun setAuraSourceProfile(profile: AuraSourceProfile) {
-        auraEngine.setSourceProfile(profile)
+    fun setHfrxSourceProfile(profile: HfrxSourceProfile) {
+        hfrxEngine.setSourceProfile(profile)
     }
 
     /**
@@ -99,7 +99,7 @@ class AudioMasteringSink(
             sampleRate = inputFormat.sampleRate.coerceAtLeast(8_000)
             channelCount = inputFormat.channelCount.coerceAtLeast(1)
             pcmEncoding = inputFormat.pcmEncoding
-            auraEngine.configure(sampleRate, channelCount)
+            hfrxEngine.configure(sampleRate, channelCount)
             if (pcmEncoding == C.ENCODING_PCM_16BIT) {
                 val floatCandidate = inputFormat.buildUpon()
                     .setPcmEncoding(C.ENCODING_PCM_FLOAT)
@@ -153,7 +153,7 @@ class AudioMasteringSink(
             val rampFrames = (sampleRate * (rampDurationMs / 1000f)).coerceAtLeast(1f)
             val maxStep = (abs(dstGain - currentGain) / rampFrames).coerceAtLeast(MIN_STEP_PER_FRAME)
 
-            val activeAura = if (auraEngine.isProcessingNeeded()) auraEngine else null
+            val activeHfrx = if (hfrxEngine.isProcessingNeeded()) hfrxEngine else null
             currentGain = when {
                 isFloat -> processFloatPcm(
                     src = buffer,
@@ -162,7 +162,7 @@ class AudioMasteringSink(
                     startGain = currentGain,
                     targetGain = dstGain,
                     stepPerFrame = maxStep,
-                    aura = activeAura,
+                    hfrx = activeHfrx,
                 )
                 upgradeInt16ToFloat -> processInt16ToFloatPcm(
                     src = buffer,
@@ -171,7 +171,7 @@ class AudioMasteringSink(
                     startGain = currentGain,
                     targetGain = dstGain,
                     stepPerFrame = maxStep,
-                    aura = activeAura,
+                    hfrx = activeHfrx,
                 )
                 else -> processInt16Pcm(
                     src = buffer,
@@ -180,7 +180,7 @@ class AudioMasteringSink(
                     startGain = currentGain,
                     targetGain = dstGain,
                     stepPerFrame = maxStep,
-                    aura = activeAura,
+                    hfrx = activeHfrx,
                 )
             }
             workBuf.flip()
@@ -201,19 +201,19 @@ class AudioMasteringSink(
 
     override fun handleDiscontinuity() {
         clearStaging()
-        auraEngine.resetState()
+        hfrxEngine.resetState()
         super.handleDiscontinuity()
     }
 
     override fun flush() {
         clearStaging()
-        auraEngine.resetState()
+        hfrxEngine.resetState()
         super.flush()
     }
 
     override fun reset() {
         clearStaging()
-        auraEngine.resetState()
+        hfrxEngine.resetState()
         currentGain = targetGain
         pendingSnapGain = Float.NaN
         pcmEncoding = C.ENCODING_INVALID
@@ -275,7 +275,7 @@ class AudioMasteringSink(
             startGain: Float,
             targetGain: Float,
             stepPerFrame: Float,
-            aura: AuraAudioEngine? = null,
+            hfrx: HfrxAudioEngine? = null,
         ): Float {
             val order = src.order()
             dst.order(order)
@@ -289,12 +289,12 @@ class AudioMasteringSink(
 
             for (frame in 0 until frameCount) {
                 g = stepGain(g, targetGain, stepPerFrame)
-                val wetMix = aura?.advanceFrameMix() ?: 0f
+                val wetMix = hfrx?.advanceFrameMix() ?: 0f
                 for (c in 0 until ch) {
                     val sample = src.getFloat(offset)
                     val scaled = if (sample.isFinite()) sample * g else 0f
-                    val shaped = if (aura != null && wetMix > 0f) {
-                        aura.processSample(c, scaled, wetMix)
+                    val shaped = if (hfrx != null && wetMix > 0f) {
+                        hfrx.processSample(c, scaled, wetMix)
                     } else {
                         scaled
                     }
@@ -317,7 +317,7 @@ class AudioMasteringSink(
             startGain: Float,
             targetGain: Float,
             stepPerFrame: Float,
-            aura: AuraAudioEngine? = null,
+            hfrx: HfrxAudioEngine? = null,
         ): Float {
             val order = src.order()
             dst.order(order)
@@ -331,12 +331,12 @@ class AudioMasteringSink(
 
             for (frame in 0 until frameCount) {
                 g = stepGain(g, targetGain, stepPerFrame)
-                val wetMix = aura?.advanceFrameMix() ?: 0f
+                val wetMix = hfrx?.advanceFrameMix() ?: 0f
                 for (c in 0 until ch) {
                     val raw = src.getShort(offset).toFloat() / 32768f
                     val scaled = raw * g
-                    val shaped = if (aura != null && wetMix > 0f) {
-                        aura.processSample(c, scaled, wetMix)
+                    val shaped = if (hfrx != null && wetMix > 0f) {
+                        hfrx.processSample(c, scaled, wetMix)
                     } else {
                         scaled
                     }
@@ -354,7 +354,7 @@ class AudioMasteringSink(
             startGain: Float,
             targetGain: Float,
             stepPerFrame: Float,
-            aura: AuraAudioEngine? = null,
+            hfrx: HfrxAudioEngine? = null,
         ): Float {
             val order = src.order()
             dst.order(order)
@@ -368,12 +368,12 @@ class AudioMasteringSink(
 
             for (frame in 0 until frameCount) {
                 g = stepGain(g, targetGain, stepPerFrame)
-                val wetMix = aura?.advanceFrameMix() ?: 0f
+                val wetMix = hfrx?.advanceFrameMix() ?: 0f
                 for (c in 0 until ch) {
                     val raw = src.getShort(offset).toFloat() / 32768f
                     val scaled = raw * g
-                    val shaped = if (aura != null && wetMix > 0f) {
-                        aura.processSample(c, scaled, wetMix)
+                    val shaped = if (hfrx != null && wetMix > 0f) {
+                        hfrx.processSample(c, scaled, wetMix)
                     } else {
                         scaled
                     }

@@ -10,7 +10,7 @@ import java.util.Locale
 
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 enum class AppLanguage { SYSTEM, VI, EN }
-enum class AudioEnhancerMode { DEFAULT, AURA }
+enum class AudioEnhancerMode { DEFAULT, HFR_X }
 
 data class SettingsState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -55,7 +55,7 @@ class AppSettings(context: Context) {
         sponsorBlockEnabled = prefs.getBoolean("sponsorBlockEnabled", true),
         volumeNormalization = prefs.getBoolean("volumeNormalization", true),
         audioEnhancer = when (val raw = prefs.getString("audioEnhancer", AudioEnhancerMode.DEFAULT.name)) {
-            "AURA", "AIR_RESTORE" -> AudioEnhancerMode.AURA
+            "HFR_X", "AURA", "AIR_RESTORE" -> AudioEnhancerMode.HFR_X
             else -> runCatching { AudioEnhancerMode.valueOf(raw ?: AudioEnhancerMode.DEFAULT.name) }
                 .getOrDefault(AudioEnhancerMode.DEFAULT)
         },
