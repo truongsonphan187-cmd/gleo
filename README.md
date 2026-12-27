@@ -6,11 +6,11 @@
 
 Fast, lightweight, native YouTube Music client for Android written in Kotlin, Jetpack Compose, and Media3 — inspired by [grapedjuice/ytm-rs](https://github.com/grapedjuice/ytm-rs).
 
-Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **4.92 MB** Release APK verified on **Android 16 & Android 17**.
+Ad-free audio playback, one-time Google sign-in for your personal YouTube Music feed and Radio, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and full bilingual **English / Tiếng Việt** UI — packaged in a **4.97 MB** Release APK verified on **Android 16 & Android 17**.
 
-**[Download Gleo v1.0.8 APK (4.92 MB)](https://github.com/truongsonphan187-cmd/gleo/releases/download/v1.0.8/Gleo-1.0.8.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/gleo/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
+**[Download Gleo v1.0.9 APK (4.97 MB)](https://github.com/truongsonphan187-cmd/gleo/releases/download/v1.0.9/Gleo-1.0.9.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/gleo/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
 
-> **SHA-256 (`Gleo-1.0.8.apk`):** `65A0B57284E0AED1F555DC87048467A8904DF12745B3AB80BD0AFCCB0467A66A`
+> **SHA-256 (`Gleo-1.0.9.apk`):** `2CDD243598EA0759F7BEE9F2D3AA053FD70A9C6BA90CFEA1D46EC8CBBCB6CD66`
 
 <p align="center">
   <img src="docs/home-dark-android16.png" width="240" alt="Gleo Home Dark Mode" />
@@ -27,7 +27,7 @@ Ad-free audio playback, one-time Google sign-in for your personal YouTube Music 
 - **Smart Listening & Gleo HFR-X 32-bit Float Audio Engine:** Prefer studio album Audio over Music Videos (*Songs, not music videos*), **SponsorBlock** auto-skip, end-to-end **32-bit float PCM** mastering pipeline (`AudioMasteringSink` + `GleoRenderersFactory` with disabled hidden Android 15–17 AAC DRC, sample-accurate loudness normalization & crossfade, transparent `-0.20 dBFS` Bluetooth true-peak soft-limiting, 500–1000 ms anti-stutter AudioTrack buffer, and native `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` broadcasts for Samsung Adapt Sound / SoundAlive / SoundAssistant), 2-preset **Gleo HFR-X** (*High-Frequency Reconstruction eXtended* — pure 32-bit float bitrate-adaptive `13–20 kHz` harmonic reconstruction, `> 5.8 kHz` micro-transient clarity, and `6.5–8.5 kHz` dynamic de-harsh keeping `20 Hz–5 kHz` strictly `0.00 dB` flat), **Gapless & Crossfade** (0–12 s), **Shuffle & Smart Shuffle**, Repeat, full Queue management, and **Sleep Timer**.
 - **Synced Karaoke Lyrics:** Multi-source word-by-word and line-by-line synced lyrics (Better Lyrics proxy, Unison, LRCLib, YouTube Music), tap-to-seek, romanization (CJK/Korean/Cyrillic/Thai…), lyric translation, per-track timing offset, and a lightweight ambient backdrop tinted from album artwork.
 - **Offline Downloads & Audio Cache:** Download single tracks, albums, or auto-synced playlists cleanly inside the app's private storage (audio + cover art + synced lyrics, zero storage permissions required), plus an LRU disk audio cache and Wi-Fi-only download toggle to save 4G/5G data.
-- **Clean Adaptive UI, Bilingual i18n & In-App Updates:** Lightweight Material 3 interface (System / Dark / Light) dynamically accented from the playing cover art, built-in **English** and **Tiếng Việt** switching, and zero-server automatic GitHub Releases update checker with SHA-256 verification and one-tap APK install.
+- **Clean Adaptive UI, Smooth Gestures, Bilingual i18n & In-App Updates:** Lightweight Material 3 interface (System / Dark / Light) dynamically accented from the playing cover art, GPU-accelerated touch & swipe gestures (swipe up/left/right on Mini Player, swipe down to collapse & swipe artwork to switch tracks, smooth Lyrics/tab/detail transitions, subtle press-scale & One UI haptics), built-in **English** and **Tiếng Việt** switching, and zero-server automatic GitHub Releases update checker with SHA-256 verification and one-tap APK install.
 
 ---
 

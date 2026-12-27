@@ -1,8 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.son.gleo.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -21,9 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import dev.son.gleo.R
@@ -32,6 +54,8 @@ import dev.son.gleo.model.Track
 import dev.son.gleo.playback.SleepTimerMode
 import dev.son.gleo.playback.SleepTimerState
 import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.hypot
 
 @Composable
 fun MiniPlayerBar(
@@ -39,24 +63,104 @@ fun MiniPlayerBar(
     playing: Boolean,
     loading: Boolean,
     hasError: Boolean,
+    hasPrev: Boolean,
     hasNext: Boolean,
     signedIn: Boolean,
     isLiked: Boolean,
     onExpand: () -> Unit,
     onTogglePlay: () -> Unit,
+    onPrev: () -> Unit,
     onNext: () -> Unit,
     onToggleLike: () -> Unit,
 ) {
+    val haptics = rememberGleoHaptics()
+    val density = LocalDensity.current
+    val swipeSkipPx = with(density) { 56.dp.toPx() }
+    val swipeUpPx = with(density) { 36.dp.toPx() }
+    val maxDragPx = with(density) { 110.dp.toPx() }
+    var isPressed by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragTargetX by remember { mutableFloatStateOf(0f) }
+    val pressScale = animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
+        label = "miniPressScale",
+    )
+    val animatedDragX = animateFloatAsState(
+        targetValue = dragTargetX,
+        animationSpec = if (isDragging) snap() else spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
+        label = "miniDragX",
+    )
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onExpand),
+            .graphicsLayer {
+                val s = pressScale.value
+                scaleX = s
+                scaleY = s
+            },
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 4.dp,
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(hasPrev, hasNext) {
+                    val slop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        isPressed = true
+                        var axis = 0 // 0=tap, 1=horizontal skip, 2=vertical expand
+                        var totalX = 0f
+                        var expanded = false
+                        var consumedByChild = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                consumedByChild = change.isConsumed
+                                break
+                            }
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (axis == 0 && hypot(dx, dy) > slop) {
+                                axis = if (abs(dx) >= abs(dy)) 1 else 2
+                                isPressed = false
+                                isDragging = true
+                            }
+                            if (axis == 1) {
+                                change.consume()
+                                val resistance = if ((dx < 0 && !hasNext) || (dx > 0 && !hasPrev)) 0.25f else 1f
+                                totalX = (dx * resistance).coerceIn(-maxDragPx, maxDragPx)
+                                dragTargetX = totalX
+                            } else if (axis == 2 && !expanded && dy <= -swipeUpPx) {
+                                expanded = true
+                                change.consume()
+                                haptics.click()
+                                onExpand()
+                            }
+                        }
+                        isPressed = false
+                        isDragging = false
+                        if (axis == 0 && !consumedByChild) {
+                            haptics.tick()
+                            onExpand()
+                        } else if (axis == 1) {
+                            if (totalX <= -swipeSkipPx && hasNext) {
+                                haptics.tick()
+                                onNext()
+                            } else if (totalX >= swipeSkipPx && hasPrev) {
+                                haptics.tick()
+                                onPrev()
+                            }
+                        }
+                        dragTargetX = 0f
+                    }
+                },
+        ) {
             if (loading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
             }
@@ -64,34 +168,52 @@ fun MiniPlayerBar(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ArtworkBox(track.artworkFor(226), Modifier.size(44.dp), cornerRadius = 8.dp, targetPx = 226)
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (hasError) stringResource(R.string.playback_error) else track.artistText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (signedIn) {
-                    IconButton(onClick = onToggleLike) {
-                        Icon(
-                            imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = stringResource(if (isLiked) R.string.unlike else R.string.like),
-                            tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                AnimatedContent(
+                    targetState = track,
+                    contentKey = { it.id },
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .graphicsLayer {
+                            val dx = animatedDragX.value
+                            translationX = dx
+                            alpha = (1f - abs(dx) / (maxDragPx * 1.9f)).coerceIn(0.45f, 1f)
+                        },
+                    label = "miniTrack",
+                ) { t ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ArtworkBox(t.artworkFor(226), Modifier.size(44.dp), cornerRadius = 8.dp, targetPx = 226)
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = t.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (hasError) stringResource(R.string.playback_error) else t.artistText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-                IconButton(onClick = onTogglePlay) {
+                if (signedIn) {
+                    LikeHeartButton(isLiked = isLiked, onClick = {
+                        haptics.tick()
+                        onToggleLike()
+                    })
+                }
+                IconButton(onClick = {
+                    haptics.click()
+                    onTogglePlay()
+                }) {
                     Icon(
                         imageVector = when {
                             hasError -> Icons.Default.Refresh
@@ -101,10 +223,206 @@ fun MiniPlayerBar(
                         contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
                     )
                 }
-                IconButton(onClick = onNext, enabled = hasNext) {
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        onNext()
+                    },
+                    enabled = hasNext,
+                ) {
                     Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_track))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LikeHeartButton(
+    isLiked: Boolean,
+    onClick: () -> Unit,
+) {
+    val popScale = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(isLiked) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (isLiked) {
+            popScale.snapTo(0.84f)
+            popScale.animateTo(1.24f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+            popScale.animateTo(1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow))
+        }
+    }
+    IconButton(onClick = onClick) {
+        Icon(
+            imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            contentDescription = stringResource(if (isLiked) R.string.unlike else R.string.like),
+            tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.graphicsLayer {
+                scaleX = popScale.value
+                scaleY = popScale.value
+            },
+        )
+    }
+}
+
+@Composable
+private fun TactilePlayButton(
+    playing: Boolean,
+    hasError: Boolean,
+    size: Dp,
+    iconSize: Dp,
+    onClick: () -> Unit,
+) {
+    val haptics = rememberGleoHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
+        label = "playPress",
+    )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (playing && !hasError) size * 0.30f else size * 0.5f,
+        animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
+        label = "playCorner",
+    )
+    FilledIconButton(
+        onClick = {
+            haptics.click()
+            onClick()
+        },
+        interactionSource = interactionSource,
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            },
+        shape = RoundedCornerShape(cornerRadius),
+    ) {
+        Icon(
+            imageVector = when {
+                hasError -> Icons.Default.Refresh
+                playing -> Icons.Default.Pause
+                else -> Icons.Default.PlayArrow
+            },
+            contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+private fun SwipeableArtwork(
+    track: Track,
+    playing: Boolean,
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    slideDir: Int,
+    size: Dp,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onDragDownDelta: (Float) -> Unit,
+    onDragDownRelease: () -> Unit,
+) {
+    val haptics = rememberGleoHaptics()
+    val density = LocalDensity.current
+    val swipeSkipPx = with(density) { 72.dp.toPx() }
+    val maxDragPx = with(density) { 170.dp.toPx() }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragTargetX by remember { mutableFloatStateOf(0f) }
+    val animatedDragX = animateFloatAsState(
+        targetValue = dragTargetX,
+        animationSpec = if (isDragging) snap() else spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
+        label = "artworkDragX",
+    )
+
+    val playScale = animateFloatAsState(
+        targetValue = if (playing) 1f else 0.93f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 340f),
+        label = "artworkPlayScale",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .pointerInput(hasPrev, hasNext) {
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var axis = 0 // 0=undecided, 1=horizontal skip, 2=vertical dismiss, -1=pass to scroll
+                    var totalX = 0f
+                    var lastY = down.position.y
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        val stepY = change.position.y - lastY
+                        lastY = change.position.y
+                        if (axis == 0 && hypot(dx, dy) > slop) {
+                            axis = when {
+                                abs(dx) >= abs(dy) -> 1
+                                dy > 0f -> 2
+                                else -> -1
+                            }
+                            if (axis == 1) isDragging = true
+                        }
+                        if (axis == 1) {
+                            change.consume()
+                            val resistance = if ((dx < 0 && !hasNext) || (dx > 0 && !hasPrev)) 0.28f else 1f
+                            totalX = (dx * resistance).coerceIn(-maxDragPx, maxDragPx)
+                            dragTargetX = totalX
+                        } else if (axis == 2) {
+                            change.consume()
+                            onDragDownDelta(stepY)
+                        }
+                    }
+                    isDragging = false
+                    if (axis == 1) {
+                        if (totalX <= -swipeSkipPx && hasNext) {
+                            haptics.tick()
+                            onNext()
+                        } else if (totalX >= swipeSkipPx && hasPrev) {
+                            haptics.tick()
+                            onPrev()
+                        }
+                        dragTargetX = 0f
+                    } else if (axis == 2) {
+                        onDragDownRelease()
+                    }
+                }
+            }
+            .graphicsLayer {
+                val dx = animatedDragX.value
+                val ps = playScale.value
+                translationX = dx
+                rotationZ = (dx / 48f).coerceIn(-4f, 4f)
+                scaleX = ps
+                scaleY = ps
+                alpha = (1f - abs(dx) / (maxDragPx * 2.4f)).coerceIn(0.6f, 1f)
+            },
+    ) {
+        AnimatedContent(
+            targetState = track.artworkFor(720),
+            transitionSpec = {
+                val dir = if (slideDir >= 0) 1 else -1
+                (slideInHorizontally(tween(240)) { dir * (it / 5) } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(tween(180)) { -dir * (it / 6) } + fadeOut(tween(140)))
+            },
+            label = "artworkTransition",
+        ) { artUrl ->
+            ArtworkBox(
+                url = artUrl,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 20.dp,
+                targetPx = 720,
+                highQuality = true,
+            )
         }
     }
 }
@@ -132,6 +450,7 @@ fun NowPlayingScreen(
     onCollapse: () -> Unit,
     onTogglePlay: () -> Unit,
     onPrev: () -> Unit,
+    onSwipePrev: () -> Unit = onPrev,
     onNext: () -> Unit,
     onCycleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
@@ -145,6 +464,44 @@ fun NowPlayingScreen(
 ) {
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var sleepSheetOpen by remember { mutableStateOf(false) }
+    var slideDir by remember { mutableIntStateOf(1) }
+    val haptics = rememberGleoHaptics()
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 110.dp.toPx() }
+    var isCollapsingDrag by remember { mutableStateOf(false) }
+    var collapseTargetY by remember { mutableFloatStateOf(0f) }
+    val animatedCollapseY = animateFloatAsState(
+        targetValue = collapseTargetY,
+        animationSpec = if (isCollapsingDrag) snap() else spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
+        label = "collapseY",
+    )
+
+    fun handleDragDownDelta(dy: Float) {
+        isCollapsingDrag = true
+        collapseTargetY = (collapseTargetY + dy).coerceAtLeast(0f)
+    }
+
+    fun handleDragDownRelease() {
+        isCollapsingDrag = false
+        if (collapseTargetY >= dismissThresholdPx) {
+            haptics.tick()
+            onCollapse()
+        }
+        collapseTargetY = 0f
+    }
+
+    val triggerPrev = {
+        slideDir = -1
+        onPrev()
+    }
+    val triggerSwipePrev = {
+        slideDir = -1
+        onSwipePrev()
+    }
+    val triggerNext = {
+        slideDir = 1
+        onNext()
+    }
 
     if (sleepSheetOpen) {
         SleepTimerSheet(
@@ -176,103 +533,215 @@ fun NowPlayingScreen(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (showLyrics) {
-            AmbientLyricsBackdrop(accent = accent, darkTheme = darkTheme)
-        } else {
-            Box(modifier = Modifier.fillMaxSize().background(staticBg))
-        }
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val cy = animatedCollapseY.value
+                translationY = cy
+                alpha = (1f - cy / 1500f).coerceIn(0.65f, 1f)
+            },
+        color = bgColor,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (showLyrics) {
+                AmbientLyricsBackdrop(accent = accent, darkTheme = darkTheme)
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(staticBg))
+            }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .padding(horizontal = 20.dp),
-        ) {
-            // Top bar
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(horizontal = 20.dp),
             ) {
-                IconButton(onClick = onCollapse) {
-                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(R.string.collapse_player))
-                }
-                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = if (showLyrics) track.title else stringResource(R.string.now_playing),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val badge = when {
-                        sleepTimer.mode == SleepTimerMode.MINUTES -> formatMillis(sleepTimer.remainingMs)
-                        sleepTimer.mode == SleepTimerMode.END_OF_TRACK -> stringResource(R.string.sleep_timer_end_track)
-                        smartShuffleEnabled -> stringResource(R.string.smart_shuffle)
-                        isAutoRadio -> stringResource(R.string.radio_badge)
-                        else -> null
+                // Drag handle + Top bar (swipe down anywhere on header collapses player smoothly)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            val slop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var draggingDown = false
+                                var lastY = down.position.y
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val dy = change.position.y - down.position.y
+                                    val stepY = change.position.y - lastY
+                                    lastY = change.position.y
+                                    if (!draggingDown && dy > slop && abs(dy) > abs(change.position.x - down.position.x)) {
+                                        draggingDown = true
+                                    }
+                                    if (draggingDown) {
+                                        change.consume()
+                                        handleDragDownDelta(stepY)
+                                    }
+                                }
+                                if (draggingDown) handleDragDownRelease()
+                            }
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 6.dp, bottom = 2.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = {
+                        haptics.tick()
+                        onCollapse()
+                    }) {
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(R.string.collapse_player))
                     }
-                    if (badge != null) {
+                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = if (showLyrics) track.title else stringResource(R.string.now_playing),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val badge = when {
+                            sleepTimer.mode == SleepTimerMode.MINUTES -> formatMillis(sleepTimer.remainingMs)
+                            sleepTimer.mode == SleepTimerMode.END_OF_TRACK -> stringResource(R.string.sleep_timer_end_track)
+                            smartShuffleEnabled -> stringResource(R.string.smart_shuffle)
+                            isAutoRadio -> stringResource(R.string.radio_badge)
+                            else -> null
+                        }
+                        if (badge != null) {
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    IconButton(onClick = { sleepSheetOpen = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Bedtime,
+                            contentDescription = stringResource(R.string.sleep_timer),
+                            tint = if (sleepTimer.active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                IconButton(onClick = { sleepSheetOpen = true }) {
-                    Icon(
-                        imageVector = Icons.Default.Bedtime,
-                        contentDescription = stringResource(R.string.sleep_timer),
-                        tint = if (sleepTimer.active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = onOpenQueue) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.queue))
+                    IconButton(onClick = onOpenQueue) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.queue))
+                    }
                 }
             }
 
-            if (showLyrics) {
-                KaraokeLyricsPanel(
-                    player = player,
-                    track = track,
-                    repo = lyricsRepo,
-                    targetLang = targetLang,
-                    accent = accent,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.height(6.dp))
-                key(track.id) { SeekBar(player) }
-                CompactLyricsControls(
-                    playing = playing,
-                    hasError = hasError,
-                    hasPrev = hasPrev,
-                    hasNext = hasNext,
-                    onTogglePlay = onTogglePlay,
-                    onPrev = onPrev,
-                    onNext = onNext,
-                    onCloseLyrics = { showLyrics = false },
-                )
-                Spacer(Modifier.height(8.dp))
-            } else {
-                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    val isLandscape = maxWidth > maxHeight && maxWidth >= 480.dp
-                    if (isLandscape) {
-                        val artSide = minOf(maxHeight - 16.dp, maxWidth * 0.42f)
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ArtworkBox(
-                                url = track.artworkFor(720),
-                                modifier = Modifier.size(artSide),
-                                cornerRadius = 20.dp,
-                                targetPx = 720,
-                                highQuality = true,
-                            )
-                            Spacer(Modifier.width(24.dp))
-                            Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            AnimatedContent(
+                targetState = showLyrics,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.97f, animationSpec = tween(220))) togetherWith
+                        fadeOut(tween(150))
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "playerLyricsSwitch",
+            ) { lyricsVisible ->
+                if (lyricsVisible) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        KaraokeLyricsPanel(
+                            player = player,
+                            track = track,
+                            repo = lyricsRepo,
+                            targetLang = targetLang,
+                            accent = accent,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        key(track.id) { SeekBar(player) }
+                        CompactLyricsControls(
+                            playing = playing,
+                            hasError = hasError,
+                            hasPrev = hasPrev,
+                            hasNext = hasNext,
+                            onTogglePlay = onTogglePlay,
+                            onPrev = triggerPrev,
+                            onNext = triggerNext,
+                            onCloseLyrics = { showLyrics = false },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                } else {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val isLandscape = maxWidth > maxHeight && maxWidth >= 480.dp
+                        if (isLandscape) {
+                            val artSide = minOf(maxHeight - 16.dp, maxWidth * 0.42f)
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SwipeableArtwork(
+                                    track = track,
+                                    playing = playing,
+                                    hasPrev = hasPrev,
+                                    hasNext = hasNext,
+                                    slideDir = slideDir,
+                                    size = artSide,
+                                    onPrev = triggerSwipePrev,
+                                    onNext = triggerNext,
+                                    onDragDownDelta = ::handleDragDownDelta,
+                                    onDragDownRelease = ::handleDragDownRelease,
+                                )
+                                Spacer(Modifier.width(24.dp))
+                                Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                                    PlayerControlsBlock(
+                                        player = player,
+                                        track = track,
+                                        playing = playing,
+                                        loading = loading,
+                                        hasError = hasError,
+                                        hasPrev = hasPrev,
+                                        hasNext = hasNext,
+                                        shuffleEnabled = shuffleEnabled,
+                                        smartShuffleEnabled = smartShuffleEnabled,
+                                        repeatMode = repeatMode,
+                                        signedIn = signedIn,
+                                        isLiked = isLiked,
+                                        onTogglePlay = onTogglePlay,
+                                        onPrev = triggerPrev,
+                                        onNext = triggerNext,
+                                        onCycleShuffle = onCycleShuffle,
+                                        onCycleRepeat = onCycleRepeat,
+                                        onToggleLike = onToggleLike,
+                                        onAddToPlaylist = onAddToPlaylist,
+                                        onOpenLyrics = { showLyrics = true },
+                                        onStartRadio = onStartRadio,
+                                        onOpenQueue = onOpenQueue,
+                                    )
+                                }
+                            }
+                        } else {
+                            val artSide = minOf(maxWidth - 16.dp, maxHeight * 0.45f)
+                            Column(
+                                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Spacer(Modifier.height(10.dp))
+                                SwipeableArtwork(
+                                    track = track,
+                                    playing = playing,
+                                    hasPrev = hasPrev,
+                                    hasNext = hasNext,
+                                    slideDir = slideDir,
+                                    size = artSide,
+                                    onPrev = triggerSwipePrev,
+                                    onNext = triggerNext,
+                                    onDragDownDelta = ::handleDragDownDelta,
+                                    onDragDownRelease = ::handleDragDownRelease,
+                                )
+                                Spacer(Modifier.height(22.dp))
                                 PlayerControlsBlock(
                                     player = player,
                                     track = track,
@@ -287,8 +756,8 @@ fun NowPlayingScreen(
                                     signedIn = signedIn,
                                     isLiked = isLiked,
                                     onTogglePlay = onTogglePlay,
-                                    onPrev = onPrev,
-                                    onNext = onNext,
+                                    onPrev = triggerPrev,
+                                    onNext = triggerNext,
                                     onCycleShuffle = onCycleShuffle,
                                     onCycleRepeat = onCycleRepeat,
                                     onToggleLike = onToggleLike,
@@ -297,53 +766,14 @@ fun NowPlayingScreen(
                                     onStartRadio = onStartRadio,
                                     onOpenQueue = onOpenQueue,
                                 )
+                                Spacer(Modifier.height(14.dp))
                             }
-                        }
-                    } else {
-                        val artSide = minOf(maxWidth - 16.dp, maxHeight * 0.45f)
-                        Column(
-                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Spacer(Modifier.height(10.dp))
-                            ArtworkBox(
-                                url = track.artworkFor(720),
-                                modifier = Modifier.size(artSide),
-                                cornerRadius = 20.dp,
-                                targetPx = 720,
-                                highQuality = true,
-                            )
-                            Spacer(Modifier.height(22.dp))
-                            PlayerControlsBlock(
-                                player = player,
-                                track = track,
-                                playing = playing,
-                                loading = loading,
-                                hasError = hasError,
-                                hasPrev = hasPrev,
-                                hasNext = hasNext,
-                                shuffleEnabled = shuffleEnabled,
-                                smartShuffleEnabled = smartShuffleEnabled,
-                                repeatMode = repeatMode,
-                                signedIn = signedIn,
-                                isLiked = isLiked,
-                                onTogglePlay = onTogglePlay,
-                                onPrev = onPrev,
-                                onNext = onNext,
-                                onCycleShuffle = onCycleShuffle,
-                                onCycleRepeat = onCycleRepeat,
-                                onToggleLike = onToggleLike,
-                                onAddToPlaylist = onAddToPlaylist,
-                                onOpenLyrics = { showLyrics = true },
-                                onStartRadio = onStartRadio,
-                                onOpenQueue = onOpenQueue,
-                            )
-                            Spacer(Modifier.height(14.dp))
                         }
                     }
                 }
             }
         }
+    }
     }
 }
 
@@ -369,21 +799,13 @@ private fun CompactLyricsControls(
         IconButton(onClick = onPrev, enabled = hasPrev) {
             Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.prev_track), modifier = Modifier.size(30.dp))
         }
-        FilledIconButton(
+        TactilePlayButton(
+            playing = playing,
+            hasError = hasError,
+            size = 56.dp,
+            iconSize = 28.dp,
             onClick = onTogglePlay,
-            modifier = Modifier.size(56.dp),
-            shape = CircleShape,
-        ) {
-            Icon(
-                imageVector = when {
-                    hasError -> Icons.Default.Refresh
-                    playing -> Icons.Default.Pause
-                    else -> Icons.Default.PlayArrow
-                },
-                contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                modifier = Modifier.size(28.dp),
-            )
-        }
+        )
         IconButton(onClick = onNext, enabled = hasNext) {
             Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_track), modifier = Modifier.size(30.dp))
         }
@@ -416,6 +838,7 @@ private fun PlayerControlsBlock(
     onStartRadio: () -> Unit,
     onOpenQueue: () -> Unit,
 ) {
+    val haptics = rememberGleoHaptics()
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -439,13 +862,10 @@ private fun PlayerControlsBlock(
             }
         }
         if (signedIn) {
-            IconButton(onClick = onToggleLike) {
-                Icon(
-                    imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = stringResource(if (isLiked) R.string.unlike else R.string.like),
-                    tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            LikeHeartButton(isLiked = isLiked, onClick = {
+                haptics.tick()
+                onToggleLike()
+            })
             IconButton(onClick = onAddToPlaylist) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = stringResource(R.string.add_to_playlist))
             }
@@ -473,35 +893,45 @@ private fun PlayerControlsBlock(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onCycleShuffle) {
+        IconButton(onClick = {
+            haptics.tick()
+            onCycleShuffle()
+        }) {
             Icon(
                 imageVector = if (smartShuffleEnabled) Icons.Default.AutoAwesome else Icons.Default.Shuffle,
                 contentDescription = stringResource(if (smartShuffleEnabled) R.string.smart_shuffle else R.string.shuffle),
                 tint = if (shuffleEnabled || smartShuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        IconButton(onClick = onPrev, enabled = hasPrev) {
+        IconButton(
+            onClick = {
+                haptics.tick()
+                onPrev()
+            },
+            enabled = hasPrev,
+        ) {
             Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.prev_track), modifier = Modifier.size(34.dp))
         }
-        FilledIconButton(
+        TactilePlayButton(
+            playing = playing,
+            hasError = hasError,
+            size = 68.dp,
+            iconSize = 34.dp,
             onClick = onTogglePlay,
-            modifier = Modifier.size(68.dp),
-            shape = CircleShape,
+        )
+        IconButton(
+            onClick = {
+                haptics.tick()
+                onNext()
+            },
+            enabled = hasNext,
         ) {
-            Icon(
-                imageVector = when {
-                    hasError -> Icons.Default.Refresh
-                    playing -> Icons.Default.Pause
-                    else -> Icons.Default.PlayArrow
-                },
-                contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                modifier = Modifier.size(34.dp),
-            )
-        }
-        IconButton(onClick = onNext, enabled = hasNext) {
             Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_track), modifier = Modifier.size(34.dp))
         }
-        IconButton(onClick = onCycleRepeat) {
+        IconButton(onClick = {
+            haptics.tick()
+            onCycleRepeat()
+        }) {
             Icon(
                 imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                 contentDescription = stringResource(R.string.repeat),
@@ -704,6 +1134,7 @@ fun QueueSheet(
                             track = track,
                             active = index == currentIndex,
                             onClick = { onJumpTo(index) },
+                            modifier = Modifier.animateItem(),
                             trailing = {
                                 IconButton(
                                     enabled = index > 0,

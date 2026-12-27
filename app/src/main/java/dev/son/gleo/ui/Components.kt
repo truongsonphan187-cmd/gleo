@@ -104,7 +104,7 @@ fun SongRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .tactileClickable(pressedScale = 0.985f, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -190,7 +190,7 @@ fun MediaCardItem(
         modifier = Modifier
             .width(width)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .tactileClickable(pressedScale = 0.96f, onClick = onClick)
             .padding(4.dp),
     ) {
         ArtworkBox(

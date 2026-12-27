@@ -18,6 +18,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -421,10 +433,10 @@ private fun MainShell(
         }
     }
 
-    fun moveTrack(next: Boolean) {
+    fun moveTrack(next: Boolean, forcePreviousItem: Boolean = false) {
         val needsPrepare = player.playerError != null || player.playbackState == Player.STATE_IDLE
         if (next) player.seekToNextMediaItem()
-        else if (needsPrepare) player.seekToPreviousMediaItem()
+        else if (needsPrepare || forcePreviousItem) player.seekToPreviousMediaItem()
         else player.seekToPrevious()
         if (needsPrepare) player.prepare()
     }
@@ -650,211 +662,255 @@ private fun MainShell(
         )
     }
 
-    if (expandedPlayer && currentTrack != null) {
-        NowPlayingScreen(
-            player = player,
-            track = currentTrack,
-            lyricsRepo = vm.lyrics,
-            targetLang = settingsState.effectiveLocale().first,
-            darkTheme = darkTheme,
-            accent = accent,
-            playing = isPlaying,
-            loading = isLoading,
-            hasError = hasError,
-            hasPrev = currentIndex > 0,
-            hasNext = currentIndex < queueTracks.lastIndex,
-            shuffleEnabled = shuffleOn,
-            smartShuffleEnabled = smartShuffleOn,
-            repeatMode = repeatMode,
-            sleepTimer = sleepTimer,
-            signedIn = signedIn,
-            isLiked = currentTrack.likeId in vm.likedIds,
-            isAutoRadio = isAutoRadio,
-            onCollapse = { expandedPlayer = false },
-            onTogglePlay = ::togglePlay,
-            onPrev = { moveTrack(false) },
-            onNext = { moveTrack(true) },
-            onCycleShuffle = {
-                val ctrl = PlaybackBridge.smartController
-                when {
-                    !shuffleOn && !smartShuffleOn -> {
-                        player.shuffleModeEnabled = true
-                    }
-                    shuffleOn && !smartShuffleOn -> {
-                        ctrl?.setSmartShuffleEnabled(true)
-                    }
-                    else -> {
-                        ctrl?.setSmartShuffleEnabled(false)
-                        player.shuffleModeEnabled = false
-                    }
-                }
-            },
-            onCycleRepeat = {
-                player.repeatMode = when (player.repeatMode) {
-                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                    else -> Player.REPEAT_MODE_OFF
-                }
-            },
-            onSetSleepTimerMinutes = { mins -> PlaybackBridge.smartController?.setSleepTimerMinutes(mins) },
-            onSetSleepTimerEndOfTrack = { PlaybackBridge.smartController?.setSleepTimerEndOfTrack() },
-            onCancelSleepTimer = { PlaybackBridge.smartController?.cancelSleepTimer() },
-            onToggleLike = { vm.toggleLike(currentTrack, failedMsg) },
-            onAddToPlaylist = {
-                vm.loadLibrary()
-                addToPlaylistTrack = currentTrack
-            },
-            onStartRadio = { playSingleWithRadio(currentTrack) },
-            onOpenQueue = { queueSheetOpen = true },
-        )
-        return
-    }
-
     val activeDetail = vm.backStack.lastOrNull()
+    val haptics = rememberGleoHaptics()
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHost) },
-        bottomBar = {
-            Column {
-                if (currentTrack != null) {
-                    MiniPlayerBar(
-                        track = currentTrack,
-                        playing = isPlaying,
-                        loading = isLoading,
-                        hasError = hasError,
-                        hasNext = currentIndex < queueTracks.lastIndex,
-                        signedIn = signedIn,
-                        isLiked = currentTrack.likeId in vm.likedIds,
-                        onExpand = { expandedPlayer = true },
-                        onTogglePlay = ::togglePlay,
-                        onNext = { moveTrack(true) },
-                        onToggleLike = { vm.toggleLike(currentTrack, failedMsg) },
-                    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHost) },
+            bottomBar = {
+                Column {
+                    AnimatedVisibility(
+                        visible = currentTrack != null,
+                        enter = slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
+                        exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
+                    ) {
+                        currentTrack?.let { t ->
+                            MiniPlayerBar(
+                                track = t,
+                                playing = isPlaying,
+                                loading = isLoading,
+                                hasError = hasError,
+                                hasPrev = currentIndex > 0,
+                                hasNext = currentIndex < queueTracks.lastIndex,
+                                signedIn = signedIn,
+                                isLiked = t.likeId in vm.likedIds,
+                                onExpand = { expandedPlayer = true },
+                                onTogglePlay = ::togglePlay,
+                                onPrev = { moveTrack(next = false, forcePreviousItem = true) },
+                                onNext = { moveTrack(true) },
+                                onToggleLike = { vm.toggleLike(t, failedMsg) },
+                            )
+                        }
+                    }
+                    NavigationBar {
+                        val items = listOf(
+                            Triple(MainTab.HOME, R.string.tab_home, Icons.Default.Home),
+                            Triple(MainTab.EXPLORE, R.string.tab_explore, Icons.Default.Explore),
+                            Triple(MainTab.SEARCH, R.string.tab_search, Icons.Default.Search),
+                            Triple(MainTab.LIBRARY, R.string.tab_library, Icons.Default.LibraryMusic),
+                        )
+                        items.forEach { (tab, label, icon) ->
+                            NavigationBarItem(
+                                selected = activeDetail == null && vm.currentTab == tab,
+                                onClick = {
+                                    haptics.tick()
+                                    vm.backStack.clear()
+                                    vm.currentTab = tab
+                                },
+                                icon = { Icon(icon, contentDescription = stringResource(label)) },
+                                label = { Text(stringResource(label), maxLines = 1) },
+                            )
+                        }
+                    }
                 }
-                NavigationBar {
-                    val items = listOf(
-                        Triple(MainTab.HOME, R.string.tab_home, Icons.Default.Home),
-                        Triple(MainTab.EXPLORE, R.string.tab_explore, Icons.Default.Explore),
-                        Triple(MainTab.SEARCH, R.string.tab_search, Icons.Default.Search),
-                        Triple(MainTab.LIBRARY, R.string.tab_library, Icons.Default.LibraryMusic),
-                    )
-                    items.forEach { (tab, label, icon) ->
-                        NavigationBarItem(
-                            selected = activeDetail == null && vm.currentTab == tab,
-                            onClick = {
-                                vm.backStack.clear()
-                                vm.currentTab = tab
+            },
+        ) { innerPadding ->
+            AnimatedContent(
+                targetState = activeDetail to vm.currentTab,
+                transitionSpec = {
+                    val enteringDetail = initialState.first == null && targetState.first != null
+                    val leavingDetail = initialState.first != null && targetState.first == null
+                    when {
+                        enteringDetail -> {
+                            (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(180))) togetherWith
+                                (slideOutHorizontally(tween(180)) { -it / 12 } + fadeOut(tween(140)))
+                        }
+                        leavingDetail -> {
+                            (slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 12 } + fadeIn(tween(160))) togetherWith
+                                (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 6 } + fadeOut(tween(150)))
+                        }
+                        else -> fadeIn(tween(160)) togetherWith fadeOut(tween(110))
+                    }
+                },
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                label = "mainNavigation",
+            ) { (detail, tab) ->
+                if (detail != null) {
+                    when (detail) {
+                        is DetailRoute.Settings -> SettingsScreen(
+                            session = session,
+                            channels = vm.channels,
+                            loadingAuth = vm.loadingAuth,
+                            settings = settingsState,
+                            offlineBytes = offlineState.totalBytes,
+                            cacheBytes = cacheBytes,
+                            onBack = { vm.popDetail() },
+                            onSignIn = ::launchLogin,
+                            onSignOut = {
+                                vm.signOut()
+                                player.stop()
+                                player.clearMediaItems()
                             },
-                            icon = { Icon(icon, contentDescription = stringResource(label)) },
-                            label = { Text(stringResource(label), maxLines = 1) },
+                            onSwitchChannel = { vm.switchChannel(it) },
+                            onUpdateSettings = { vm.settings.update(it) },
+                            onClearAudioCache = {
+                                vm.audioCache.clear()
+                                cacheBytesTick++
+                                vm.showToast(cacheClearedMsg)
+                            },
+                            onLanguageChanged = { lang ->
+                                if (settingsState.language != lang) {
+                                    vm.settings.update { it.copy(language = lang) }
+                                    onRecreateForLocale()
+                                }
+                            },
+                            checkingUpdate = vm.checkingUpdate,
+                            onCheckUpdates = {
+                                vm.checkForUpdates(
+                                    manual = true,
+                                    upToDateMsg = resources.getString(R.string.up_to_date, BuildConfig.VERSION_NAME),
+                                    failedMsg = updateFailedMsg,
+                                )
+                            },
+                        )
+                        else -> DetailScreen(
+                            route = detail,
+                            vm = vm,
+                            signedIn = signedIn,
+                            currentTrackId = currentTrack?.id,
+                            onBack = { vm.popDetail() },
+                            onPlayList = ::playList,
+                            onStartRadio = ::playSingleWithRadio,
+                            onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                            onMoreTrack = { t, owned -> actionTrack = t to owned },
+                        )
+                    }
+                } else {
+                    when (tab) {
+                        MainTab.HOME -> HomeScreen(
+                            vm = vm,
+                            signedIn = signedIn,
+                            currentTrackId = currentTrack?.id,
+                            onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                            onSignIn = ::launchLogin,
+                            onPlaySong = { track, list ->
+                                if (list != null) playList(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), false, null)
+                                else playSingleWithRadio(track)
+                            },
+                            onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                            onMoreTrack = { actionTrack = it to false },
+                        )
+                        MainTab.EXPLORE -> ExploreScreen(
+                            vm = vm,
+                            currentTrackId = currentTrack?.id,
+                            onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                            onPlaySong = { track, list ->
+                                if (list != null) playList(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), false, null)
+                                else playSingleWithRadio(track)
+                            },
+                            onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                            onOpenMood = { mood -> vm.openDetail(DetailRoute.MoodCategory(mood.params, mood.title)) },
+                            onMoreTrack = { actionTrack = it to false },
+                        )
+                        MainTab.SEARCH -> SearchScreen(
+                            vm = vm,
+                            currentTrackId = currentTrack?.id,
+                            onPlaySong = { track, _ -> playSingleWithRadio(track) },
+                            onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                            onMoreTrack = { actionTrack = it to false },
+                        )
+                        MainTab.LIBRARY -> LibraryScreen(
+                            vm = vm,
+                            signedIn = signedIn,
+                            accountName = session?.accountName,
+                            downloadedCount = offlineState.tracks.size,
+                            onSignIn = ::launchLogin,
+                            onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
+                            onOpenLiked = { vm.openDetail(DetailRoute.LikedSongs) },
+                            onOpenHistory = { vm.openDetail(DetailRoute.History) },
+                            onOpenDownloads = { vm.openDetail(DetailRoute.Downloads) },
+                            onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
+                            onCreatePlaylist = {
+                                createPlaylistForTrack = null
+                                showCreatePlaylist = true
+                            },
                         )
                     }
                 }
             }
-        },
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (activeDetail != null) {
-                when (activeDetail) {
-                    is DetailRoute.Settings -> SettingsScreen(
-                        session = session,
-                        channels = vm.channels,
-                        loadingAuth = vm.loadingAuth,
-                        settings = settingsState,
-                        offlineBytes = offlineState.totalBytes,
-                        cacheBytes = cacheBytes,
-                        onBack = { vm.popDetail() },
-                        onSignIn = ::launchLogin,
-                        onSignOut = {
-                            vm.signOut()
-                            player.stop()
-                            player.clearMediaItems()
-                        },
-                        onSwitchChannel = { vm.switchChannel(it) },
-                        onUpdateSettings = { vm.settings.update(it) },
-                        onClearAudioCache = {
-                            vm.audioCache.clear()
-                            cacheBytesTick++
-                            vm.showToast(cacheClearedMsg)
-                        },
-                        onLanguageChanged = { lang ->
-                            if (settingsState.language != lang) {
-                                vm.settings.update { it.copy(language = lang) }
-                                onRecreateForLocale()
+        }
+
+        // Full NowPlaying overlay slides cleanly over Scaffold without losing tab scroll state
+        AnimatedVisibility(
+            visible = expandedPlayer && currentTrack != null,
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring(dampingRatio = 0.90f, stiffness = 420f),
+            ) + fadeIn(tween(180)),
+            exit = slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
+            ) + fadeOut(tween(160)),
+        ) {
+            currentTrack?.let { activeTrack ->
+                NowPlayingScreen(
+                    player = player,
+                    track = activeTrack,
+                    lyricsRepo = vm.lyrics,
+                    targetLang = settingsState.effectiveLocale().first,
+                    darkTheme = darkTheme,
+                    accent = accent,
+                    playing = isPlaying,
+                    loading = isLoading,
+                    hasError = hasError,
+                    hasPrev = currentIndex > 0,
+                    hasNext = currentIndex < queueTracks.lastIndex,
+                    shuffleEnabled = shuffleOn,
+                    smartShuffleEnabled = smartShuffleOn,
+                    repeatMode = repeatMode,
+                    sleepTimer = sleepTimer,
+                    signedIn = signedIn,
+                    isLiked = activeTrack.likeId in vm.likedIds,
+                    isAutoRadio = isAutoRadio,
+                    onCollapse = { expandedPlayer = false },
+                    onTogglePlay = ::togglePlay,
+                    onPrev = { moveTrack(false) },
+                    onSwipePrev = { moveTrack(next = false, forcePreviousItem = true) },
+                    onNext = { moveTrack(true) },
+                    onCycleShuffle = {
+                        val ctrl = PlaybackBridge.smartController
+                        when {
+                            !shuffleOn && !smartShuffleOn -> {
+                                player.shuffleModeEnabled = true
                             }
-                        },
-                        checkingUpdate = vm.checkingUpdate,
-                        onCheckUpdates = {
-                            vm.checkForUpdates(
-                                manual = true,
-                                upToDateMsg = resources.getString(R.string.up_to_date, BuildConfig.VERSION_NAME),
-                                failedMsg = updateFailedMsg,
-                            )
-                        },
-                    )
-                    else -> DetailScreen(
-                        route = activeDetail,
-                        vm = vm,
-                        signedIn = signedIn,
-                        currentTrackId = currentTrack?.id,
-                        onBack = { vm.popDetail() },
-                        onPlayList = ::playList,
-                        onStartRadio = ::playSingleWithRadio,
-                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
-                        onMoreTrack = { t, owned -> actionTrack = t to owned },
-                    )
-                }
-            } else {
-                when (vm.currentTab) {
-                    MainTab.HOME -> HomeScreen(
-                        vm = vm,
-                        signedIn = signedIn,
-                        currentTrackId = currentTrack?.id,
-                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                        onSignIn = ::launchLogin,
-                        onPlaySong = { track, list ->
-                            if (list != null) playList(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), false, null)
-                            else playSingleWithRadio(track)
-                        },
-                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
-                        onMoreTrack = { actionTrack = it to false },
-                    )
-                    MainTab.EXPLORE -> ExploreScreen(
-                        vm = vm,
-                        currentTrackId = currentTrack?.id,
-                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                        onPlaySong = { track, list ->
-                            if (list != null) playList(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), false, null)
-                            else playSingleWithRadio(track)
-                        },
-                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
-                        onOpenMood = { mood -> vm.openDetail(DetailRoute.MoodCategory(mood.params, mood.title)) },
-                        onMoreTrack = { actionTrack = it to false },
-                    )
-                    MainTab.SEARCH -> SearchScreen(
-                        vm = vm,
-                        currentTrackId = currentTrack?.id,
-                        onPlaySong = { track, _ -> playSingleWithRadio(track) },
-                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
-                        onMoreTrack = { actionTrack = it to false },
-                    )
-                    MainTab.LIBRARY -> LibraryScreen(
-                        vm = vm,
-                        signedIn = signedIn,
-                        accountName = session?.accountName,
-                        downloadedCount = offlineState.tracks.size,
-                        onSignIn = ::launchLogin,
-                        onOpenSettings = { vm.openDetail(DetailRoute.Settings) },
-                        onOpenLiked = { vm.openDetail(DetailRoute.LikedSongs) },
-                        onOpenHistory = { vm.openDetail(DetailRoute.History) },
-                        onOpenDownloads = { vm.openDetail(DetailRoute.Downloads) },
-                        onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
-                        onCreatePlaylist = {
-                            createPlaylistForTrack = null
-                            showCreatePlaylist = true
-                        },
-                    )
-                }
+                            shuffleOn && !smartShuffleOn -> {
+                                ctrl?.setSmartShuffleEnabled(true)
+                            }
+                            else -> {
+                                ctrl?.setSmartShuffleEnabled(false)
+                                player.shuffleModeEnabled = false
+                            }
+                        }
+                    },
+                    onCycleRepeat = {
+                        player.repeatMode = when (player.repeatMode) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                    },
+                    onSetSleepTimerMinutes = { mins -> PlaybackBridge.smartController?.setSleepTimerMinutes(mins) },
+                    onSetSleepTimerEndOfTrack = { PlaybackBridge.smartController?.setSleepTimerEndOfTrack() },
+                    onCancelSleepTimer = { PlaybackBridge.smartController?.cancelSleepTimer() },
+                    onToggleLike = { vm.toggleLike(activeTrack, failedMsg) },
+                    onAddToPlaylist = {
+                        vm.loadLibrary()
+                        addToPlaylistTrack = activeTrack
+                    },
+                    onStartRadio = { playSingleWithRadio(activeTrack) },
+                    onOpenQueue = { queueSheetOpen = true },
+                )
             }
         }
     }

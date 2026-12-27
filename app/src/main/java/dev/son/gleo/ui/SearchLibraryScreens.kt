@@ -147,7 +147,11 @@ fun SearchScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .clickable { onOpenCard(topCard) },
+                                .tactileClickable(pressedScale = 0.97f) {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    onOpenCard(topCard)
+                                },
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             shape = RoundedCornerShape(16.dp),
                         ) {
@@ -201,7 +205,11 @@ fun SearchScreen(
                         SongRow(
                             track = track,
                             active = track.id == currentTrackId,
-                            onClick = { onPlaySong(track, null) },
+                            onClick = {
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                onPlaySong(track, null)
+                            },
                             onMoreClick = { onMoreTrack(track) },
                         )
                     }
