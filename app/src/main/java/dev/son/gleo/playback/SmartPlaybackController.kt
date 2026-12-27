@@ -3,6 +3,7 @@ package dev.son.gleo.playback
 
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import dev.son.gleo.api.StreamResolver
 import dev.son.gleo.api.MusicApi
 import dev.son.gleo.settings.AppSettings
@@ -31,11 +32,13 @@ data class SleepTimerState(
  * - Smart Shuffle recommendation interleaving
  * - Background Sleep Timer (timed countdown or end-of-track)
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 class SmartPlaybackController(
     private val player: Player,
     private val api: MusicApi,
     private val streams: StreamResolver,
     private val settings: AppSettings,
+    private val masteringSink: AudioMasteringSink? = null,
 ) : Player.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sponsorBlock = SponsorBlockClient()
@@ -57,9 +60,19 @@ class SmartPlaybackController(
     private val smartInjectedIds = mutableSetOf<String>()
 
     private var baseTrackGain = 1.0f
+    private var crossfadeOutTrackId: String? = null
+    private var appliedGain = 1.0f
 
     init {
         if (player.isPlaying) startMonitorLoop()
+        scope.launch {
+            settings.state.collect {
+                val videoId = player.currentMediaItem?.mediaId
+                if (videoId != null) {
+                    recomputeBaseGain(videoId)
+                }
+            }
+        }
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -158,9 +171,24 @@ class SmartPlaybackController(
 
         activeSegments = emptyList()
         skippedSegmentIndices.clear()
+        crossfadeOutTrackId = null
         val videoId = mediaItem?.mediaId ?: return
 
-        recomputeBaseGain(videoId)
+        val cfSec = settings.current.crossfadeSeconds
+        if (cfSec > 0 && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            val norm = settings.current.volumeNormalization
+            val loudnessDb = loudnessMap[videoId] ?: streams.cached(videoId)?.loudnessDb
+            baseTrackGain = computeNormalizedGain(loudnessDb, norm)
+            if (masteringSink != null) {
+                masteringSink.snapGain(baseTrackGain * 0.18f)
+                masteringSink.setTargetGain(baseTrackGain, durationMs = (cfSec * 500L).coerceAtLeast(300L))
+                appliedGain = baseTrackGain
+            } else {
+                player.volume = baseTrackGain
+            }
+        } else {
+            recomputeBaseGain(videoId)
+        }
 
         // Load SponsorBlock segments asynchronously
         if (settings.current.sponsorBlockEnabled) {
@@ -203,7 +231,12 @@ class SmartPlaybackController(
         val norm = settings.current.volumeNormalization
         val loudnessDb = loudnessMap[videoId] ?: streams.cached(videoId)?.loudnessDb
         baseTrackGain = computeNormalizedGain(loudnessDb, norm)
-        player.volume = baseTrackGain
+        if (masteringSink != null) {
+            masteringSink.setTargetGain(baseTrackGain, durationMs = 30L)
+            appliedGain = baseTrackGain
+        } else {
+            player.volume = baseTrackGain
+        }
     }
 
     private fun startMonitorLoop() {
@@ -233,7 +266,7 @@ class SmartPlaybackController(
                     }
                 }
 
-                // 2. Volume normalization & smooth crossfade envelope
+                // 2. Volume normalization & smooth sample-accurate crossfade envelope
                 val videoId = player.currentMediaItem?.mediaId
                 val targetBase = if (videoId != null) {
                     computeNormalizedGain(
@@ -244,30 +277,66 @@ class SmartPlaybackController(
                 baseTrackGain = targetBase
 
                 val cfSec = settings.current.crossfadeSeconds
-                if (cfSec > 0 && durMs > (cfSec * 2_500L)) {
-                    val cfMs = cfSec * 1_000L
-                    val remainMs = durMs - posMs
-                    val fade = when {
-                        remainMs in 0..cfMs && player.hasNextMediaItem() -> (remainMs.toFloat() / cfMs).coerceIn(0.08f, 1.0f)
-                        posMs in 0..(cfMs / 2) -> ((posMs.toFloat() / (cfMs / 2f)).coerceIn(0.2f, 1.0f))
-                        else -> 1.0f
+                if (masteringSink != null) {
+                    if (cfSec > 0 && durMs > (cfSec * 2_500L)) {
+                        val cfMs = cfSec * 1_000L
+                        val remainMs = durMs - posMs
+                        if (remainMs in 1..cfMs && player.hasNextMediaItem()) {
+                            if (crossfadeOutTrackId != videoId) {
+                                crossfadeOutTrackId = videoId
+                                masteringSink.setTargetGain(baseTrackGain * 0.05f, durationMs = remainMs)
+                                appliedGain = baseTrackGain * 0.05f
+                            }
+                        } else {
+                            if (crossfadeOutTrackId == videoId) {
+                                crossfadeOutTrackId = null
+                                masteringSink.setTargetGain(baseTrackGain, durationMs = 40L)
+                                appliedGain = baseTrackGain
+                            } else if (appliedGain != baseTrackGain) {
+                                masteringSink.setTargetGain(baseTrackGain, durationMs = 30L)
+                                appliedGain = baseTrackGain
+                            }
+                        }
+                    } else if (appliedGain != baseTrackGain) {
+                        crossfadeOutTrackId = null
+                        masteringSink.setTargetGain(baseTrackGain, durationMs = 30L)
+                        appliedGain = baseTrackGain
                     }
-                    player.volume = baseTrackGain * fade
-                } else if (player.volume != baseTrackGain) {
-                    player.volume = baseTrackGain
+                } else {
+                    if (cfSec > 0 && durMs > (cfSec * 2_500L)) {
+                        val cfMs = cfSec * 1_000L
+                        val remainMs = durMs - posMs
+                        val fade = when {
+                            remainMs in 0..cfMs && player.hasNextMediaItem() -> (remainMs.toFloat() / cfMs).coerceIn(0.08f, 1.0f)
+                            posMs in 0..(cfMs / 2) -> ((posMs.toFloat() / (cfMs / 2f)).coerceIn(0.2f, 1.0f))
+                            else -> 1.0f
+                        }
+                        player.volume = baseTrackGain * fade
+                    } else if (player.volume != baseTrackGain) {
+                        player.volume = baseTrackGain
+                    }
                 }
             }
         }
     }
 
     private suspend fun fadeOutAndPause() {
-        val startVol = player.volume
-        for (step in 9 downTo 1) {
-            player.volume = startVol * (step / 10f)
-            delay(180L)
+        val sink = masteringSink
+        if (sink != null) {
+            sink.setTargetGain(0f, durationMs = 1_600L)
+            delay(1_650L)
+            player.pause()
+            sink.snapGain(baseTrackGain)
+            appliedGain = baseTrackGain
+        } else {
+            val startVol = player.volume
+            for (step in 9 downTo 1) {
+                player.volume = startVol * (step / 10f)
+                delay(180L)
+            }
+            player.pause()
+            player.volume = baseTrackGain
         }
-        player.pause()
-        player.volume = baseTrackGain
     }
 
     fun close() {

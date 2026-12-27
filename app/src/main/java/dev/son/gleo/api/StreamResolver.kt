@@ -136,8 +136,8 @@ class StreamResolver(
             info = fresh
             fetchText(freshMaster, VISIONOS.ua)
         }
-        val playlistUrl = parseHlsAudioPlaylist(master, group = "234", trackId = info.audioTrackId)
-            ?: throw IOException("No AAC audio rendition (234) in HLS manifest")
+        val playlistUrl = selectBestHlsAudioPlaylist(master, trackId = info.audioTrackId)
+            ?: throw IOException("No stereo audio rendition in HLS manifest")
         synchronized(cacheLock) { hlsCache[videoId] = HlsEntry(playlistUrl) }
         return playlistUrl
     }
@@ -330,6 +330,83 @@ class StreamResolver(
                 ?: return null
             val target = audioCfg.optDouble("loudnessTargetLkfs", -14.0).takeIf { !it.isNaN() } ?: -14.0
             return (track - target).toFloat()
+        }
+
+        private val HLS_GROUP_PRIORITY = listOf("774", "251", "235", "141", "234", "140", "233")
+        private val HLS_ATTR_PATTERN = Regex("""([A-Z0-9-]+)=("([^"]*)"|[^,]*)""")
+
+        /**
+         * Selects the highest-quality stereo audio rendition from a YouTube HLS master manifest,
+         * preferring Opus 48 kHz (774/251) and high-bitrate stereo AAC (235/141/234) over low-bitrate
+         * (233) or multi-channel 5.1 downmixes, while preserving the original audio track match
+         * (`YT-EXT-AUDIO-CONTENT-ID`) to avoid AI-dubbed tracks.
+         */
+        internal fun selectBestHlsAudioPlaylist(master: String, trackId: String?): String? {
+            data class AudioRendition(
+                val groupId: String,
+                val uri: String,
+                val contentId: String?,
+                val isDefault: Boolean,
+                val channels: Int,
+            )
+
+            // Collect peak stream bandwidth advertised per AUDIO group in #EXT-X-STREAM-INF lines.
+            val groupBandwidth = HashMap<String, Long>()
+            for (line in master.lineSequence()) {
+                if (!line.startsWith("#EXT-X-STREAM-INF:")) continue
+                val attrs = parseHlsAttributes(line.substringAfter(':'))
+                val audioGroup = attrs["AUDIO"] ?: continue
+                val bw = attrs["BANDWIDTH"]?.toLongOrNull() ?: 0L
+                val prev = groupBandwidth[audioGroup] ?: 0L
+                if (bw > prev) groupBandwidth[audioGroup] = bw
+            }
+
+            val renditions = master.lineSequence().mapNotNull { line ->
+                if (!line.startsWith("#EXT-X-MEDIA:")) return@mapNotNull null
+                val attrs = parseHlsAttributes(line.substringAfter(':'))
+                if (attrs["TYPE"] != "AUDIO") return@mapNotNull null
+                val groupId = attrs["GROUP-ID"]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val uri = attrs["URI"]?.takeIf {
+                    it.startsWith("https://") && isGoogleVideoHost(it)
+                } ?: return@mapNotNull null
+                val ch = attrs["CHANNELS"]?.substringBefore('/')?.toIntOrNull() ?: 2
+                AudioRendition(
+                    groupId = groupId,
+                    uri = uri,
+                    contentId = attrs["YT-EXT-AUDIO-CONTENT-ID"],
+                    isDefault = attrs["DEFAULT"] == "YES",
+                    channels = ch,
+                )
+            }.toList()
+
+            if (renditions.isEmpty()) return null
+
+            // Prefer stereo (<= 2 ch) renditions for clean Bluetooth playback; fall back to any if none.
+            val stereoPool = renditions.filter { it.channels <= 2 }.ifEmpty { renditions }
+            val byGroup = stereoPool.groupBy { it.groupId }
+
+            val bestGroupId = byGroup.keys.minWithOrNull(
+                compareBy<String>(
+                    { g -> HLS_GROUP_PRIORITY.indexOf(g).let { if (it >= 0) it else Int.MAX_VALUE } },
+                    { g -> -(groupBandwidth[g] ?: 0L) },
+                )
+            ) ?: return null
+
+            val candidates = byGroup[bestGroupId].orEmpty()
+            return trackId?.let { id -> candidates.firstOrNull { it.contentId == id } }?.uri
+                ?: candidates.firstOrNull { it.isDefault }?.uri
+                ?: candidates.firstOrNull()?.uri
+        }
+
+        private fun parseHlsAttributes(raw: String): Map<String, String> {
+            val map = HashMap<String, String>(8)
+            for (match in HLS_ATTR_PATTERN.findAll(raw)) {
+                val key = match.groupValues[1]
+                val quoted = match.groupValues[3]
+                val unquoted = match.groupValues[2]
+                map[key] = if (unquoted.startsWith("\"")) quoted else unquoted
+            }
+            return map
         }
 
         internal fun parseHlsAudioPlaylist(master: String, group: String, trackId: String?): String? {

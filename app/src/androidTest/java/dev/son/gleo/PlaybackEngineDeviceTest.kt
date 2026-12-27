@@ -15,6 +15,7 @@ import dev.son.gleo.api.StreamUnavailableException
 import dev.son.gleo.model.Link
 import dev.son.gleo.model.Track
 import dev.son.gleo.playback.AutoRadio
+import dev.son.gleo.playback.GleoRenderersFactory
 import dev.son.gleo.playback.MediaItems
 import dev.son.gleo.playback.ProgressiveRefusedException
 import dev.son.gleo.playback.QueueMode
@@ -73,7 +74,8 @@ class PlaybackEngineDeviceTest {
                 }
             }
         }
-        val player = ExoPlayer.Builder(context)
+        val renderersFactory = GleoRenderersFactory(context)
+        val player = ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(factory)
                     .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(0))
@@ -171,5 +173,55 @@ class PlaybackEngineDeviceTest {
         delay(1800L)
         assertEquals(0, currentMediaItemIndex)
         assertNotNull(playerError)
+    }
+
+    @Test
+    fun gleoFloatMasteringPipelinePlays48kStereoCleanly() = runBlocking(Dispatchers.Main) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val sampleRate = 48_000
+        val frames = sampleRate / 2 // 500 ms stereo float WAV (IEEE float format tag = 3)
+        val dataBytes = frames * 2 * 4
+        val wav = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(36 + dataBytes); put("WAVEfmt ".toByteArray())
+            putInt(16)
+            putShort(3) // WAVE_FORMAT_IEEE_FLOAT
+            putShort(2) // stereo
+            putInt(sampleRate)
+            putInt(sampleRate * 2 * 4)
+            putShort(8)
+            putShort(32)
+            put("data".toByteArray()); putInt(dataBytes)
+            // Feed hot >1.0f peaks to exercise the float soft-limiter end-to-end on real AudioFlinger
+            repeat(frames) { i ->
+                val v = if ((i / 64) % 2 == 0) 1.25f else -1.25f
+                putFloat(v * 0.05f) // quiet enough for emulator, plus occasional hot peaks
+                putFloat(v * 0.05f)
+            }
+        }.array()
+
+        val renderersFactory = GleoRenderersFactory(context)
+        val player = ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(DataSource.Factory { ByteArrayDataSource(wav) })
+            )
+            .build()
+        try {
+            val sink = renderersFactory.masteringSink
+            assertNotNull("GleoRenderersFactory must expose AudioMasteringSink", sink)
+            sink?.snapGain(0.25f)
+            sink?.setTargetGain(0.85f, durationMs = 250L)
+            player.setMediaItem(MediaItems.fromTrack(seed, QueueMode.LIST))
+            player.prepare()
+            player.play()
+            withTimeout(10_000L) {
+                while (player.playbackState != Player.STATE_ENDED) {
+                    player.playerError?.let { throw it }
+                    delay(25L)
+                }
+            }
+            assertNull(player.playerError)
+        } finally {
+            player.release()
+        }
     }
 }

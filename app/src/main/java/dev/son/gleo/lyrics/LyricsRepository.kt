@@ -5,6 +5,7 @@ package dev.son.gleo.lyrics
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.son.gleo.BuildConfig
 import dev.son.gleo.api.MusicApi
 import dev.son.gleo.model.Track
 import kotlinx.coroutines.Dispatchers
@@ -253,7 +254,7 @@ class LyricsRepository(
         private const val LYRICS_PROXY = "https://ytm-rs-lyrics.grapedjuice.workers.dev/"
         private const val UNISON_API = "https://unison.betterlyrics.org/lyrics"
         private const val LRCLIB_SEARCH = "https://lrclib.net/api/search"
-        private const val USER_AGENT = "Gleo/1.0.5 (https://github.com/truongsonphan187-cmd/gleo)"
+        private val USER_AGENT = "Gleo/${BuildConfig.VERSION_NAME} (https://github.com/truongsonphan187-cmd/gleo)"
 
         private val PRIORITY = listOf(
             "bLyrics-richsynced",

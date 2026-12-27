@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -31,6 +32,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var historyReporter: WatchHistoryReporter
     private lateinit var smartController: SmartPlaybackController
     private lateinit var audioEnhancer: AudioEnhancer
+    private lateinit var audioSessionNotifier: AudioSessionNotifier
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var saveJob: Job? = null
     private var prefetchJob: Job? = null
@@ -80,12 +82,25 @@ class PlaybackService : MediaSessionService() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        val renderersFactory = GleoRenderersFactory(this)
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
+            .build()
+
+        // Explicitly disable hardware audio offload so Samsung One UI never clashes between
+        // compressed offload paths, 32-bit float PCM mastering, and DynamicsProcessing DSP.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setAudioOffloadPreferences(
+                TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(
+                        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                    )
+                    .build()
+            )
             .build()
 
         val openAppIntent = PendingIntent.getActivity(
@@ -138,11 +153,18 @@ class PlaybackService : MediaSessionService() {
         historyReporter = WatchHistoryReporter(player, app.api, app.settings)
         player.addListener(historyReporter)
 
-        smartController = SmartPlaybackController(player, app.api, app.streams, app.settings)
+        smartController = SmartPlaybackController(
+            player = player,
+            api = app.api,
+            streams = app.streams,
+            settings = app.settings,
+            masteringSink = renderersFactory.masteringSink,
+        )
         player.addListener(smartController)
         PlaybackBridge.smartController = smartController
 
         audioEnhancer = AudioEnhancer(player, app.settings)
+        audioSessionNotifier = AudioSessionNotifier(this, player)
 
         serviceScope.launch {
             smartController.sleepTimer.collect { PlaybackBridge.updateSleepTimer(it) }
@@ -329,6 +351,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackBridge.updateSmartShuffle(false)
         PlaybackBridge.setRecovering(false)
         serviceScope.cancel()
+        audioSessionNotifier.close()
         audioEnhancer.close()
         smartController.close()
         historyReporter.close()
