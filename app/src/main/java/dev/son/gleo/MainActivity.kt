@@ -58,6 +58,7 @@ import dev.son.gleo.playback.MediaItems
 import dev.son.gleo.playback.PlaybackService
 import dev.son.gleo.playback.QueueMode
 import dev.son.gleo.settings.AppLanguage
+import dev.son.gleo.settings.AudioEnhancerMode
 import dev.son.gleo.ui.*
 import dev.son.gleo.ui.theme.GleoTheme
 import kotlinx.coroutines.Dispatchers
@@ -264,6 +265,7 @@ private fun MainShell(
     val offlineState by vm.offline.state.collectAsState()
     val sleepTimer by PlaybackBridge.sleepTimer.collectAsState()
     val smartShuffleOn by PlaybackBridge.smartShuffle.collectAsState()
+    val audioInfo by PlaybackBridge.audioInfo.collectAsState()
     val signedIn = session != null
     var cacheBytesTick by remember { mutableIntStateOf(0) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
@@ -420,15 +422,17 @@ private fun MainShell(
     }
 
     fun togglePlay() {
-        if (hasError || player.playbackState == Player.STATE_IDLE) {
+        val state = player.playbackState
+        val activelyPlaying = player.playWhenReady && state != Player.STATE_ENDED && state != Player.STATE_IDLE
+        if (player.playerError != null || state == Player.STATE_IDLE) {
             onFirstPlay()
             player.prepare()
             player.play()
-        } else if (isPlaying) {
+        } else if (activelyPlaying) {
             player.pause()
         } else {
             onFirstPlay()
-            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+            if (state == Player.STATE_ENDED) player.seekToDefaultPosition()
             player.play()
         }
     }
@@ -873,6 +877,17 @@ private fun MainShell(
                     signedIn = signedIn,
                     isLiked = activeTrack.likeId in vm.likedIds,
                     isAutoRadio = isAutoRadio,
+                    audioInfo = audioInfo,
+                    onToggleHfrx = {
+                        vm.settings.update { cur ->
+                            val next = if (cur.audioEnhancer == AudioEnhancerMode.HFR_X) {
+                                AudioEnhancerMode.DEFAULT
+                            } else {
+                                AudioEnhancerMode.HFR_X
+                            }
+                            cur.copy(audioEnhancer = next)
+                        }
+                    },
                     onCollapse = { expandedPlayer = false },
                     onTogglePlay = ::togglePlay,
                     onPrev = { moveTrack(false) },

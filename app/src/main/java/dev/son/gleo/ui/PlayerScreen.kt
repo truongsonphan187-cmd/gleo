@@ -51,6 +51,7 @@ import androidx.media3.common.Player
 import dev.son.gleo.R
 import dev.son.gleo.lyrics.LyricsRepository
 import dev.son.gleo.model.Track
+import dev.son.gleo.playback.AudioPipelineInfo
 import dev.son.gleo.playback.SleepTimerMode
 import dev.son.gleo.playback.SleepTimerState
 import kotlinx.coroutines.delay
@@ -95,112 +96,115 @@ fun MiniPlayerBar(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .graphicsLayer {
-                val s = pressScale.value
-                scaleX = s
-                scaleY = s
-            },
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 4.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pointerInput(hasPrev, hasNext) {
-                    val slop = viewConfiguration.touchSlop
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        isPressed = true
-                        var axis = 0 // 0=tap, 1=horizontal skip, 2=vertical expand
-                        var totalX = 0f
-                        var expanded = false
-                        var consumedByChild = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                consumedByChild = change.isConsumed
-                                break
-                            }
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            if (axis == 0 && hypot(dx, dy) > slop) {
-                                axis = if (abs(dx) >= abs(dy)) 1 else 2
-                                isPressed = false
-                                isDragging = true
-                            }
-                            if (axis == 1) {
-                                change.consume()
-                                val resistance = if ((dx < 0 && !hasNext) || (dx > 0 && !hasPrev)) 0.25f else 1f
-                                totalX = (dx * resistance).coerceIn(-maxDragPx, maxDragPx)
-                                dragTargetX = totalX
-                            } else if (axis == 2 && !expanded && dy <= -swipeUpPx) {
-                                expanded = true
-                                change.consume()
-                                haptics.click()
-                                onExpand()
-                            }
-                        }
-                        isPressed = false
-                        isDragging = false
-                        if (axis == 0 && !consumedByChild) {
-                            haptics.tick()
-                            onExpand()
-                        } else if (axis == 1) {
-                            if (totalX <= -swipeSkipPx && hasNext) {
-                                haptics.tick()
-                                onNext()
-                            } else if (totalX >= swipeSkipPx && hasPrev) {
-                                haptics.tick()
-                                onPrev()
-                            }
-                        }
-                        dragTargetX = 0f
-                    }
-                },
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             if (loading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AnimatedContent(
-                    targetState = track,
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                    },
+                // Keep swipe/tap gesture handling strictly on the track-info area so the action
+                // buttons (Like / Play-Pause / Next) remain 100% pure native IconButtons that
+                // never shift or drop quick thumb taps.
+                Box(
                     modifier = Modifier
                         .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
                         .graphicsLayer {
-                            val dx = animatedDragX.value
-                            translationX = dx
-                            alpha = (1f - abs(dx) / (maxDragPx * 1.9f)).coerceIn(0.45f, 1f)
+                            val s = pressScale.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .pointerInput(hasPrev, hasNext) {
+                            val slop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                isPressed = true
+                                var axis = 0 // 0=tap, 1=horizontal skip, 2=vertical expand
+                                var totalX = 0f
+                                var expanded = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val dx = change.position.x - down.position.x
+                                    val dy = change.position.y - down.position.y
+                                    if (axis == 0 && hypot(dx, dy) > slop) {
+                                        axis = if (abs(dx) >= abs(dy)) 1 else 2
+                                        isPressed = false
+                                        isDragging = true
+                                    }
+                                    if (axis == 1) {
+                                        change.consume()
+                                        val resistance = if ((dx < 0 && !hasNext) || (dx > 0 && !hasPrev)) 0.25f else 1f
+                                        totalX = (dx * resistance).coerceIn(-maxDragPx, maxDragPx)
+                                        dragTargetX = totalX
+                                    } else if (axis == 2 && !expanded && dy <= -swipeUpPx) {
+                                        expanded = true
+                                        change.consume()
+                                        haptics.click()
+                                        onExpand()
+                                    }
+                                }
+                                isPressed = false
+                                isDragging = false
+                                if (axis == 0) {
+                                    haptics.tick()
+                                    onExpand()
+                                } else if (axis == 1) {
+                                    if (totalX <= -swipeSkipPx && hasNext) {
+                                        haptics.tick()
+                                        onNext()
+                                    } else if (totalX >= swipeSkipPx && hasPrev) {
+                                        haptics.tick()
+                                        onPrev()
+                                    }
+                                }
+                                dragTargetX = 0f
+                            }
+                        }
+                        .padding(vertical = 2.dp),
+                ) {
+                    AnimatedContent(
+                        targetState = track,
+                        contentKey = { it.id },
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
                         },
-                    label = "miniTrack",
-                ) { t ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ArtworkBox(t.artworkFor(226), Modifier.size(44.dp), cornerRadius = 8.dp, targetPx = 226)
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = t.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (hasError) stringResource(R.string.playback_error) else t.artistText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val dx = animatedDragX.value
+                                translationX = dx
+                                alpha = (1f - abs(dx) / (maxDragPx * 1.9f)).coerceIn(0.45f, 1f)
+                            },
+                        label = "miniTrack",
+                    ) { t ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ArtworkBox(t.artworkFor(226), Modifier.size(44.dp), cornerRadius = 8.dp, targetPx = 226)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = t.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (hasError) stringResource(R.string.playback_error) else t.artistText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -210,10 +214,13 @@ fun MiniPlayerBar(
                         onToggleLike()
                     })
                 }
-                IconButton(onClick = {
-                    haptics.click()
-                    onTogglePlay()
-                }) {
+                IconButton(
+                    onClick = {
+                        haptics.click()
+                        onTogglePlay()
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
                     Icon(
                         imageVector = when {
                             hasError -> Icons.Default.Refresh
@@ -229,6 +236,7 @@ fun MiniPlayerBar(
                         onNext()
                     },
                     enabled = hasNext,
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_track))
                 }
@@ -447,6 +455,8 @@ fun NowPlayingScreen(
     signedIn: Boolean,
     isLiked: Boolean,
     isAutoRadio: Boolean,
+    audioInfo: AudioPipelineInfo = AudioPipelineInfo(),
+    onToggleHfrx: () -> Unit = {},
     onCollapse: () -> Unit,
     onTogglePlay: () -> Unit,
     onPrev: () -> Unit,
@@ -624,6 +634,35 @@ fun NowPlayingScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
+                            )
+                        }
+                        // Live audio pipeline pill — tap to A/B toggle Default <-> Gleo HFR-X in real time
+                        Surface(
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    haptics.tick()
+                                    onToggleHfrx()
+                                },
+                            color = if (audioInfo.hfrxEnabled) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = audioInfo.badgeText(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (audioInfo.hfrxEnabled) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (audioInfo.hfrxEnabled) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
                     }

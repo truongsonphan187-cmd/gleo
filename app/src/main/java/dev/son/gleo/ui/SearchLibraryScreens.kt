@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -119,7 +120,26 @@ fun SearchScreen(
             return
         }
 
+        val searchListState = rememberLazyListState()
+        val hasMoreSearch = vm.searchSongsContinuation != null &&
+            (vm.searchTab == SearchTab.ALL || vm.searchTab == SearchTab.SONGS)
+        val nearSearchEnd by remember(hasMoreSearch) {
+            derivedStateOf {
+                if (!hasMoreSearch) return@derivedStateOf false
+                val info = searchListState.layoutInfo
+                val total = info.totalItemsCount
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                total > 0 && lastVisible >= total - 4
+            }
+        }
+        LaunchedEffect(nearSearchEnd, vm.searchLoadingMore, vm.searchLoadMoreError, vm.searchSongsContinuation) {
+            if (nearSearchEnd && !vm.searchLoadingMore && !vm.searchLoadMoreError) {
+                vm.loadMoreSearchSongs()
+            }
+        }
+
         LazyColumn(
+            state = searchListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
@@ -214,10 +234,14 @@ fun SearchScreen(
                         )
                     }
                     if (vm.searchSongsContinuation != null) {
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                                OutlinedButton(onClick = { vm.loadMoreSearchSongs() }) {
-                                    Text(stringResource(R.string.load_more))
+                        item(key = "search_paging_footer", contentType = "paging_footer") {
+                            Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
+                                if (vm.searchLoadMoreError) {
+                                    OutlinedButton(onClick = { vm.loadMoreSearchSongs() }) {
+                                        Text(stringResource(R.string.retry))
+                                    }
+                                } else {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                                 }
                             }
                         }
@@ -364,7 +388,26 @@ fun LibraryScreen(
             return
         }
 
+        val searchListState = rememberLazyListState()
+        val hasMoreSearch = vm.searchSongsContinuation != null &&
+            (vm.searchTab == SearchTab.ALL || vm.searchTab == SearchTab.SONGS)
+        val nearSearchEnd by remember(hasMoreSearch) {
+            derivedStateOf {
+                if (!hasMoreSearch) return@derivedStateOf false
+                val info = searchListState.layoutInfo
+                val total = info.totalItemsCount
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                total > 0 && lastVisible >= total - 4
+            }
+        }
+        LaunchedEffect(nearSearchEnd, vm.searchLoadingMore, vm.searchLoadMoreError, vm.searchSongsContinuation) {
+            if (nearSearchEnd && !vm.searchLoadingMore && !vm.searchLoadMoreError) {
+                vm.loadMoreSearchSongs()
+            }
+        }
+
         LazyColumn(
+            state = searchListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {

@@ -14,6 +14,7 @@ import dev.son.gleo.api.StreamResolver
 import dev.son.gleo.api.MusicApi
 import dev.son.gleo.auth.AndroidSessionStore
 import dev.son.gleo.lyrics.LyricsRepository
+import dev.son.gleo.playback.AudioPipelineInfo
 import dev.son.gleo.playback.QueuePersistence
 import dev.son.gleo.playback.SleepTimerState
 import dev.son.gleo.playback.SmartPlaybackController
@@ -39,6 +40,9 @@ object PlaybackBridge {
     private val _recovering = MutableStateFlow(false)
     val recovering: StateFlow<Boolean> = _recovering.asStateFlow()
 
+    private val _audioInfo = MutableStateFlow(AudioPipelineInfo())
+    val audioInfo: StateFlow<AudioPipelineInfo> = _audioInfo.asStateFlow()
+
     fun updateSleepTimer(state: SleepTimerState) {
         _sleepTimer.value = state
     }
@@ -49,6 +53,10 @@ object PlaybackBridge {
 
     fun setRecovering(active: Boolean) {
         _recovering.value = active
+    }
+
+    fun updateAudioInfo(info: AudioPipelineInfo) {
+        _audioInfo.value = info
     }
 }
 

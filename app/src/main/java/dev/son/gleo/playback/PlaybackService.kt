@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
@@ -132,7 +133,21 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        session = MediaSession.Builder(this, player)
+        // Ensure Play from One UI's lockscreen/status-bar media pill, notification, or Bluetooth
+        // headset always recovers cleanly from IDLE / ERROR / ENDED states.
+        val sessionPlayer = object : ForwardingPlayer(player) {
+            override fun play() {
+                if (playbackState == Player.STATE_ENDED) {
+                    seekToDefaultPosition()
+                }
+                if (playbackState == Player.STATE_IDLE || playerError != null) {
+                    prepare()
+                }
+                super.play()
+            }
+        }
+
+        session = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(openAppIntent)
             .setCallback(sessionCallback)
             .build()

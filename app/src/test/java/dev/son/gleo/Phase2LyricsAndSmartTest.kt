@@ -130,8 +130,9 @@ class Phase2LyricsAndSmartTest {
         assertEquals(HfrxSourceProfile.HIGH_BITRATE, premium774)
         assertTrue(aac128.airIntensity > opus251.airIntensity)
         assertTrue(opus251.airIntensity > premium774.airIntensity)
-        assertTrue(HfrxAudioEngine.AIR_HIGHPASS_HZ >= 12_000.0)
-        assertTrue(HfrxAudioEngine.TRANSIENT_HIGHPASS_HZ >= 5_500.0)
+        assertTrue(HfrxAudioEngine.AIR_HIGHPASS_HZ >= 11_000.0)
+        assertTrue(HfrxAudioEngine.AIR_SHELF_HZ >= 11_500.0)
+        assertTrue(HfrxAudioEngine.TRANSIENT_HIGHPASS_HZ >= 6_000.0)
     }
 
     @Test

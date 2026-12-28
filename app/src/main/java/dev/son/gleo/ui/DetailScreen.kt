@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -391,7 +392,23 @@ fun DetailScreen(
 
             is DetailRoute.Album, is DetailRoute.Playlist, is DetailRoute.LikedSongs -> {
                 val page = col ?: return
-                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                val detailListState = rememberLazyListState()
+                val hasMoreTracks = page.continuation != null
+                val nearDetailEnd by remember(hasMoreTracks) {
+                    derivedStateOf {
+                        if (!hasMoreTracks) return@derivedStateOf false
+                        val info = detailListState.layoutInfo
+                        val total = info.totalItemsCount
+                        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                        total > 0 && lastVisible >= total - 5
+                    }
+                }
+                LaunchedEffect(nearDetailEnd, vm.detailLoadingMore, vm.detailLoadMoreError, page.continuation) {
+                    if (nearDetailEnd && !vm.detailLoadingMore && !vm.detailLoadMoreError) {
+                        vm.loadMoreDetailCollection()
+                    }
+                }
+                LazyColumn(state = detailListState, contentPadding = PaddingValues(bottom = 24.dp)) {
                     item {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -488,6 +505,23 @@ fun DetailScreen(
                                 }
                             } else null,
                         )
+                    }
+
+                    if (page.continuation != null) {
+                        item(key = "detail_paging_footer", contentType = "paging_footer") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (vm.detailLoadMoreError) {
+                                    OutlinedButton(onClick = { vm.loadMoreDetailCollection() }) {
+                                        Text(stringResource(R.string.retry))
+                                    }
+                                } else {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                                }
+                            }
+                        }
                     }
                 }
             }

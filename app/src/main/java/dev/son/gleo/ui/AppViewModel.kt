@@ -62,6 +62,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var homePage by mutableStateOf<HomePage?>(null)
     var homeLoading by mutableStateOf(false)
     var homeLoadingMore by mutableStateOf(false)
+    var homeLoadMoreError by mutableStateOf(false)
     var homeError by mutableStateOf(false)
     private var homeParams: String? = null
     private var homeJob: Job? = null
@@ -82,6 +83,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var searchSongsContinuation by mutableStateOf<String?>(null)
     var searchCards by mutableStateOf<List<Card>>(emptyList())
     var searchLoading by mutableStateOf(false)
+    var searchLoadingMore by mutableStateOf(false)
+    var searchLoadMoreError by mutableStateOf(false)
     var searchError by mutableStateOf(false)
     var searchExecuted by mutableStateOf(false)
     private var searchJob: Job? = null
@@ -100,6 +103,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var detailMood by mutableStateOf<MoodPage?>(null)
     var detailHistory by mutableStateOf<List<Track>>(emptyList())
     var detailLoading by mutableStateOf(false)
+    var detailLoadingMore by mutableStateOf(false)
+    var detailLoadMoreError by mutableStateOf(false)
     var detailError by mutableStateOf(false)
     var detailSaved by mutableStateOf(false)
     private var detailJob: Job? = null
@@ -269,6 +274,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         homeJob = viewModelScope.launch {
             homeLoading = true
             homeError = false
+            homeLoadMoreError = false
             val res = withContext(Dispatchers.IO) { runCatching { api.home(params) } }
             homeLoading = false
             res.onSuccess { page ->
@@ -284,6 +290,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val cont = homePage?.continuation ?: return
         if (homeLoadingMore) return
         homeLoadingMore = true
+        homeLoadMoreError = false
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { api.homeMore(cont) } }
             homeLoadingMore = false
@@ -293,6 +300,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     shelves = cur.shelves + more.shelves,
                     continuation = more.continuation,
                 )
+            }.onFailure {
+                homeLoadMoreError = true
             }
         }
     }
@@ -336,6 +345,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             searchLoading = true
+            searchLoadingMore = false
+            searchLoadMoreError = false
             searchError = false
             searchExecuted = true
             val res = withContext(Dispatchers.IO) {
@@ -375,12 +386,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadMoreSearchSongs() {
         val cont = searchSongsContinuation ?: return
-        if (searchLoading) return
+        if (searchLoading || searchLoadingMore) return
+        searchLoadingMore = true
+        searchLoadMoreError = false
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { api.searchMore(cont) } }
+            searchLoadingMore = false
             res.onSuccess { more ->
                 searchSongs = searchSongs + more.tracks
                 searchSongsContinuation = more.continuation
+            }.onFailure {
+                searchLoadMoreError = true
+            }
+        }
+    }
+
+    fun loadMoreDetailCollection() {
+        val cur = detailCollection ?: return
+        val cont = cur.continuation ?: return
+        if (detailLoading || detailLoadingMore) return
+        detailLoadingMore = true
+        detailLoadMoreError = false
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { api.playlistMore(cont) } }
+            detailLoadingMore = false
+            res.onSuccess { (moreTracks, nextCont) ->
+                val latest = detailCollection
+                if (latest != null && latest.id == cur.id) {
+                    detailCollection = latest.copy(
+                        tracks = latest.tracks + moreTracks,
+                        continuation = nextCont,
+                    )
+                }
+            }.onFailure {
+                detailLoadMoreError = true
             }
         }
     }

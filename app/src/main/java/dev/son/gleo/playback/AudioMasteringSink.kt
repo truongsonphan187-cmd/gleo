@@ -7,6 +7,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import dev.son.gleo.PlaybackBridge
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -63,10 +64,24 @@ class AudioMasteringSink(
 
     fun setHfrxEnabled(enabled: Boolean) {
         hfrxEngine.setEnabled(enabled)
+        publishTelemetry()
     }
 
     fun setHfrxSourceProfile(profile: HfrxSourceProfile) {
         hfrxEngine.setSourceProfile(profile)
+        publishTelemetry()
+    }
+
+    private fun publishTelemetry() {
+        val isFloatOut = pcmEncoding == C.ENCODING_PCM_FLOAT || (pcmEncoding == C.ENCODING_PCM_16BIT && upgradeInt16ToFloat) || pcmEncoding == C.ENCODING_INVALID
+        PlaybackBridge.updateAudioInfo(
+            AudioPipelineInfo(
+                sampleRateHz = sampleRate,
+                floatOutput = isFloatOut,
+                hfrxEnabled = hfrxEngine.isEnabled,
+                sourceProfile = hfrxEngine.currentProfile,
+            )
+        )
     }
 
     /**
@@ -114,6 +129,7 @@ class AudioMasteringSink(
             pcmEncoding = C.ENCODING_INVALID
         }
         super.configure(downstreamFormat, downstreamBufferSize, outputChannels)
+        publishTelemetry()
     }
 
     override fun handleBuffer(

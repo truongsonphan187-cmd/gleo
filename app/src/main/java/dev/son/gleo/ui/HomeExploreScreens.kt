@@ -3,11 +3,11 @@ package dev.son.gleo.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -110,7 +110,25 @@ fun HomeScreen(
             return
         }
 
+        val listState = rememberLazyListState()
+        val hasMoreHome = page?.continuation != null
+        val nearHomeEnd by remember(hasMoreHome) {
+            derivedStateOf {
+                if (!hasMoreHome) return@derivedStateOf false
+                val info = listState.layoutInfo
+                val total = info.totalItemsCount
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                total > 0 && lastVisible >= total - 3
+            }
+        }
+        LaunchedEffect(nearHomeEnd, vm.homeLoadingMore, vm.homeLoadMoreError, page?.continuation) {
+            if (nearHomeEnd && !vm.homeLoadingMore && !vm.homeLoadMoreError) {
+                vm.loadMoreHome()
+            }
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
@@ -187,17 +205,17 @@ fun HomeScreen(
             }
 
             if (page?.continuation != null) {
-                item {
+                item(key = "home_paging_footer", contentType = "paging_footer") {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (vm.homeLoadingMore) {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                        } else {
+                        if (vm.homeLoadMoreError) {
                             OutlinedButton(onClick = { vm.loadMoreHome() }) {
-                                Text(stringResource(R.string.load_more))
+                                Text(stringResource(R.string.retry))
                             }
+                        } else {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                         }
                     }
                 }
@@ -275,13 +293,12 @@ fun ExploreScreen(
             val topTracks = vm.charts?.topTracks.orEmpty()
             if (topTracks.isNotEmpty()) {
                 item { SectionHeading(stringResource(R.string.explore_charts)) }
-                val chartSlice = topTracks.take(12)
                 items(
-                    count = chartSlice.size,
-                    key = { idx -> "chart_${chartSlice[idx].id}_$idx" },
+                    count = topTracks.size,
+                    key = { idx -> "chart_${topTracks[idx].id}_$idx" },
                     contentType = { "song_row" },
                 ) { idx ->
-                    val track = chartSlice[idx]
+                    val track = topTracks[idx]
                     SongRow(
                         track = track,
                         active = track.id == currentTrackId,
@@ -358,7 +375,7 @@ private fun MoodTile(mood: Mood, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
+            .tactileClickable(pressedScale = 0.96f, onClick = onClick)
             .height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
