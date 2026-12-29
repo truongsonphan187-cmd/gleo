@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pure vector monochrome vinyl disc for Android 13-17 & One UI Color Palette themed icons -->
+    <!-- Outer vinyl bezel ring (r=30.35 -> 84.3% of 72dp viewport, 100% inside 66dp safe zone) -->
+    <path
+        android:pathData="M54,23.65 A30.35,30.35 0 1,0 54,84.35 A30.35,30.35 0 1,0 54,23.65 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.8" />
+    <!-- Subtle symmetric vinyl groove arcs -->
+    <path
+        android:pathData="M31.5,45.2 A24.2,24.2 0 0,1 45.2,31.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.2" />
+    <path
+        android:pathData="M36.3,46.8 A19.2,19.2 0 0,1 46.8,36.3"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.0" />
+    <path
+        android:pathData="M76.5,62.8 A24.2,24.2 0 0,1 62.8,76.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.2" />
+    <path
+        android:pathData="M71.7,61.2 A19.2,19.2 0 0,1 61.2,71.7"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.0" />
+    <!-- Center label ring -->
+    <path
+        android:pathData="M54,42.2 A11.8,11.8 0 1,0 54,65.8 A11.8,11.8 0 1,0 54,42.2 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8" />
+    <!-- Optically centered solid play triangle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M51.4,48.9 C51.4,48.1 52.3,47.6 53.0,48.0 L60.9,52.8 C61.6,53.2 61.6,54.8 60.9,55.2 L53.0,60.0 C52.3,60.4 51.4,59.9 51.4,59.1 Z" />
+</vector>
