@@ -72,6 +72,11 @@ class AudioMasteringSink(
         publishTelemetry()
     }
 
+    fun setOutputRoute(route: AudioOutputRoute) {
+        hfrxEngine.setOutputRoute(route)
+        publishTelemetry()
+    }
+
     private fun publishTelemetry() {
         val isFloatOut = pcmEncoding == C.ENCODING_PCM_FLOAT || (pcmEncoding == C.ENCODING_PCM_16BIT && upgradeInt16ToFloat) || pcmEncoding == C.ENCODING_INVALID
         PlaybackBridge.updateAudioInfo(
@@ -80,6 +85,7 @@ class AudioMasteringSink(
                 floatOutput = isFloatOut,
                 hfrxEnabled = hfrxEngine.isEnabled,
                 sourceProfile = hfrxEngine.currentProfile,
+                outputRoute = hfrxEngine.currentOutputRoute,
             )
         )
     }

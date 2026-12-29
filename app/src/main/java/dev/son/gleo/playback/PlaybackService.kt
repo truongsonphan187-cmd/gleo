@@ -34,6 +34,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var historyReporter: WatchHistoryReporter
     private lateinit var smartController: SmartPlaybackController
     private lateinit var audioSessionNotifier: AudioSessionNotifier
+    private lateinit var routeMonitor: AudioOutputRouteMonitor
     private var masteringSink: AudioMasteringSink? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var saveJob: Job? = null
@@ -85,7 +86,17 @@ class PlaybackService : MediaSessionService() {
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val renderersFactory = GleoRenderersFactory(this)
+        var latestRoute = AudioOutputRoute.BLUETOOTH
+        routeMonitor = AudioOutputRouteMonitor(this) { route ->
+            latestRoute = route
+            masteringSink?.setOutputRoute(route)
+        }
+
+        val renderersFactory = GleoRenderersFactory(
+            context = this,
+            onAudioTrackCreated = { track -> routeMonitor.attachAudioTrack(track) },
+            onAudioOutputReleased = { routeMonitor.detachAudioTrack() },
+        )
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl)
@@ -94,6 +105,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         masteringSink = renderersFactory.masteringSink
+        masteringSink?.setOutputRoute(latestRoute)
         masteringSink?.setHfrxEnabled(app.settings.current.audioEnhancer == AudioEnhancerMode.HFR_X)
 
         // Explicitly disable hardware audio offload so Samsung One UI never clashes between
@@ -387,6 +399,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackBridge.updateSmartShuffle(false)
         PlaybackBridge.setRecovering(false)
         serviceScope.cancel()
+        routeMonitor.close()
         audioSessionNotifier.close()
         smartController.close()
         historyReporter.close()

@@ -130,9 +130,10 @@
     <string name="settings_volume_norm">Volume normalization</string>
     <string name="settings_volume_norm_desc">Keep loudness consistent across tracks.</string>
     <string name="settings_audio_enhancer">Sound engine (Gleo HFR-X)</string>
-    <string name="settings_audio_enhancer_desc" formatted="false">HFR-X (High-Frequency Reconstruction eXtended): 32-bit float DSP that regenerates compressed 13–20 kHz harmonics, restores micro-transients, and dynamically tames harshness while keeping bass &amp; vocals 100% flat.\nTip: turn off Dolby Atmos, UHQ Upscaler, and Sony DSEE when using Gleo HFR-X.</string>
+    <string name="settings_audio_enhancer_desc" formatted="false">HFR-X (High-Frequency Reconstruction eXtended): 0 ms 32-bit float DSP that rebuilds compressed 12–20 kHz harmonics with natural rolloff, sharpens micro-transients, and dynamically tames harshness. Built-in Bright Guard &amp; warm/lo-fi protection keep bass, vocals, and sad/dark mixes faithful; auto-pauses on the phone speaker and activates on Bluetooth/headphones.\nTip: turn off Dolby Atmos, UHQ Upscaler, and Sony DSEE when using Gleo HFR-X.</string>
     <string name="audio_enhancer_default">Default</string>
     <string name="audio_enhancer_hfrx">Gleo HFR-X</string>
+    <string name="audio_route_speaker">Speaker</string>
     <string name="settings_crossfade">Crossfade</string>
     <string name="settings_crossfade_off">Off (Gapless)</string>
     <string name="settings_crossfade_sec">%1$ds</string>

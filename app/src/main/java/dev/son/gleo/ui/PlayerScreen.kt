@@ -637,6 +637,7 @@ fun NowPlayingScreen(
                             )
                         }
                         // Live audio pipeline pill — tap to A/B toggle Default <-> Gleo HFR-X in real time
+                        val speakerLabel = stringResource(R.string.audio_route_speaker)
                         Surface(
                             modifier = Modifier
                                 .padding(top = 2.dp)
@@ -645,21 +646,21 @@ fun NowPlayingScreen(
                                     haptics.tick()
                                     onToggleHfrx()
                                 },
-                            color = if (audioInfo.hfrxEnabled) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+                            color = when {
+                                audioInfo.hfrxActive -> MaterialTheme.colorScheme.primaryContainer
+                                audioInfo.hfrxEnabled -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
                             },
                             shape = RoundedCornerShape(999.dp),
                         ) {
                             Text(
-                                text = audioInfo.badgeText(),
+                                text = audioInfo.badgeText(speakerLabel = speakerLabel),
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (audioInfo.hfrxEnabled) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (audioInfo.hfrxEnabled) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                fontWeight = if (audioInfo.hfrxActive) FontWeight.SemiBold else FontWeight.Normal,
+                                color = when {
+                                    audioInfo.hfrxActive -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    audioInfo.hfrxEnabled -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

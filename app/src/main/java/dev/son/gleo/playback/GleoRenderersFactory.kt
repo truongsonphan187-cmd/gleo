@@ -2,13 +2,17 @@
 package dev.son.gleo.playback
 
 import android.content.Context
+import android.media.AudioTrack
 import android.media.MediaFormat
 import android.os.Handler
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioOutput
+import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
@@ -37,6 +41,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 @UnstableApi
 class GleoRenderersFactory(
     context: Context,
+    private val onAudioTrackCreated: ((AudioTrack) -> Unit)? = null,
+    private val onAudioOutputReleased: (() -> Unit)? = null,
 ) : DefaultRenderersFactory(context) {
 
     @Volatile
@@ -59,9 +65,19 @@ class GleoRenderersFactory(
             .setPcmBufferMultiplicationFactor(PCM_BUFFER_MULTIPLICATION_FACTOR)
             .build()
 
-        val outputProvider = AudioTrackAudioOutputProvider.Builder(context)
+        val baseOutputProvider = AudioTrackAudioOutputProvider.Builder(context)
             .setAudioTrackBufferSizeProvider(bufferSizeProvider)
             .build()
+
+        val outputProvider: AudioOutputProvider = if (onAudioTrackCreated != null || onAudioOutputReleased != null) {
+            RoutingAudioOutputProvider(
+                delegate = baseOutputProvider,
+                onAudioTrackCreated = onAudioTrackCreated,
+                onReleased = onAudioOutputReleased,
+            )
+        } else {
+            baseOutputProvider
+        }
 
         val defaultSink = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
@@ -70,6 +86,37 @@ class GleoRenderersFactory(
             .build()
 
         return AudioMasteringSink(defaultSink).also { masteringSink = it }
+    }
+
+    /**
+     * Thin public-API wrapper around [AudioTrackAudioOutputProvider] that surfaces Gleo's live
+     * [AudioTrack] instance so [AudioOutputRouteMonitor] can attach an exact per-track
+     * `AudioRouting.OnRoutingChangedListener` (handling One UI Media Output & Separate App Sound).
+     */
+    private class RoutingAudioOutputProvider(
+        private val delegate: AudioTrackAudioOutputProvider,
+        private val onAudioTrackCreated: ((AudioTrack) -> Unit)?,
+        private val onReleased: (() -> Unit)?,
+    ) : AudioOutputProvider {
+        override fun getFormatSupport(formatConfig: AudioOutputProvider.FormatConfig): AudioOutputProvider.FormatSupport =
+            delegate.getFormatSupport(formatConfig)
+
+        override fun getOutputConfig(formatConfig: AudioOutputProvider.FormatConfig): AudioOutputProvider.OutputConfig =
+            delegate.getOutputConfig(formatConfig)
+
+        override fun getAudioOutput(config: AudioOutputProvider.OutputConfig): AudioOutput {
+            val out = delegate.getAudioOutput(config)
+            onAudioTrackCreated?.invoke(out.audioTrack)
+            return out
+        }
+
+        override fun addListener(listener: AudioOutputProvider.Listener) = delegate.addListener(listener)
+        override fun removeListener(listener: AudioOutputProvider.Listener) = delegate.removeListener(listener)
+        override fun setClock(clock: Clock) = delegate.setClock(clock)
+        override fun release() {
+            onReleased?.invoke()
+            delegate.release()
+        }
     }
 
     override fun buildAudioRenderers(

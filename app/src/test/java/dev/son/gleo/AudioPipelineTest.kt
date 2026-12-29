@@ -11,6 +11,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import dev.son.gleo.api.StreamResolver
 import dev.son.gleo.playback.AudioMasteringSink
+import dev.son.gleo.playback.AudioOutputRoute
+import dev.son.gleo.playback.AudioOutputRouteMonitor
+import dev.son.gleo.playback.AudioPipelineInfo
 import dev.son.gleo.playback.HfrxAudioEngine
 import dev.son.gleo.playback.HfrxSourceProfile
 import org.junit.Assert.*
@@ -306,11 +309,134 @@ class AudioPipelineTest {
         val mag15 = 2.0 * sqrt(cos15 * cos15 + sin15 * sin15) / count
         val mag75 = 2.0 * sqrt(cos75 * cos75 + sin75 * sin75) / count
 
-        // Regenerated 15 kHz harmonic air should be clearly present yet tasteful (0.015..0.09)
-        assertTrue("Expected regenerated 15 kHz air harmonic, got $mag15", mag15 in 0.015..0.09)
+        // Regenerated 15 kHz harmonic air should be clearly present yet tasteful (0.012..0.09)
+        assertTrue("Expected regenerated 15 kHz air harmonic, got $mag15", mag15 in 0.012..0.09)
         // Dynamic De-Harsh should gently tame an isolated harsh 7.5 kHz sine while staying natural
         assertTrue("Expected Dynamic De-Harsh to tame isolated 7.5 kHz harsh spike (< 0.255), got $mag75", mag75 < 0.255)
         assertTrue("De-Harsh should remain gentle (> 0.17), got $mag75", mag75 > 0.17)
+    }
+
+    @Test
+    fun gleoHfrxBrightGuardBacksOffOnAlreadyBrightMixAndPreservesWarmDarkTracks() {
+        val fs = 48_000
+
+        // 1. Truncated 128k-like mix (1 kHz bed + 6.8 kHz presence, ZERO >12 kHz air) -> guard stays high
+        val truncatedEngine = HfrxAudioEngine().apply {
+            configure(fs, 2)
+            setSourceProfile(HfrxSourceProfile.STANDARD_AAC)
+            setEnabled(true)
+            resetState()
+        }
+        for (n in 0 until fs / 2) {
+            val x = (0.20 * sin(2.0 * PI * 1_000.0 * n / fs) +
+                0.08 * sin(2.0 * PI * 6_800.0 * n / fs)).toFloat()
+            val wet = truncatedEngine.advanceFrameMix()
+            truncatedEngine.processSample(0, x, wet)
+        }
+        val guardTruncated = truncatedEngine.lastGuard
+        assertTrue("Expected high guard (> 0.85) on truncated 128k-like signal, got $guardTruncated", guardTruncated > 0.85f)
+
+        // 2. Ultra-bright mix (same bed + strong 15 kHz shimmer) -> 1-way Bright Guard backs off strongly
+        val brightEngine = HfrxAudioEngine().apply {
+            configure(fs, 2)
+            setSourceProfile(HfrxSourceProfile.STANDARD_OPUS)
+            setEnabled(true)
+            resetState()
+        }
+        for (n in 0 until fs / 2) {
+            val x = (0.20 * sin(2.0 * PI * 1_000.0 * n / fs) +
+                0.08 * sin(2.0 * PI * 6_800.0 * n / fs) +
+                0.08 * sin(2.0 * PI * 15_000.0 * n / fs)).toFloat()
+            val wet = brightEngine.advanceFrameMix()
+            brightEngine.processSample(0, x, wet)
+        }
+        val guardBright = brightEngine.lastGuard
+        assertTrue(
+            "Expected 1-way Bright Guard to back off (< 0.35) on already-bright mix, got $guardBright",
+            guardBright < 0.35f,
+        )
+
+        // 3. Warm / sad / lo-fi track (rich 120 Hz + 800 Hz + 2.5 kHz, intentionally NO >4.5 kHz) ->
+        //    Warm Intent Gate tapers guard down near 0 and preserves signal within +-0.05 dB!
+        val warmEngine = HfrxAudioEngine().apply {
+            configure(fs, 2)
+            setSourceProfile(HfrxSourceProfile.STANDARD_OPUS)
+            setEnabled(true)
+            resetState()
+        }
+        var inSq = 0.0
+        var outSq = 0.0
+        for (n in 0 until fs / 2) {
+            val x = (0.25 * sin(2.0 * PI * 120.0 * n / fs) +
+                0.20 * sin(2.0 * PI * 800.0 * n / fs) +
+                0.08 * sin(2.0 * PI * 2_500.0 * n / fs)).toFloat()
+            val wet = warmEngine.advanceFrameMix()
+            val y = warmEngine.processSample(0, x, wet)
+            if (n >= fs / 4) {
+                inSq += x * x
+                outSq += y * y
+            }
+        }
+        val guardWarm = warmEngine.lastGuard
+        val warmRatio = sqrt(outSq / inSq)
+        assertTrue("Expected Warm/Lo-Fi gate to taper near 0 (< 0.08), got $guardWarm", guardWarm < 0.08f)
+        assertTrue("Expected warm/sad track untouched (0.994..1.006), got $warmRatio", warmRatio in 0.994..1.006)
+    }
+
+    @Test
+    fun gleoHfrxAutoBypassesOnPhoneSpeakerAndResumesOnBluetooth() {
+        val fs = 48_000
+        val engine = HfrxAudioEngine().apply {
+            configure(fs, 2)
+            setSourceProfile(HfrxSourceProfile.STANDARD_AAC)
+            setOutputRoute(AudioOutputRoute.BLUETOOTH)
+            setEnabled(true)
+            resetState()
+        }
+        assertTrue(engine.isEnabled)
+        assertTrue(engine.isActive)
+
+        // Switching to built-in phone speaker keeps user preference ON but smoothly ramps to bypass
+        engine.setOutputRoute(AudioOutputRoute.SPEAKER)
+        assertTrue("User HFR-X setting must remain enabled", engine.isEnabled)
+        assertFalse("HFR-X must auto-pause on built-in phone speaker", engine.isActive)
+
+        // Advance past the 30 ms ramp (2400 frames = 50 ms) and confirm exact bit-identical bypass
+        repeat(2400) {
+            val wet = engine.advanceFrameMix()
+            engine.processSample(0, 0.2f, wet)
+        }
+        assertFalse("Processing should stop completely once speaker ramp completes", engine.isProcessingNeeded())
+        assertEquals(0.3125f, engine.processSample(0, 0.3125f, engine.advanceFrameMix()), 0f)
+
+        // Switching back to Bluetooth immediately arms the smooth ramp back to active HFR-X
+        engine.setOutputRoute(AudioOutputRoute.BLUETOOTH)
+        assertTrue(engine.isActive)
+        assertTrue(engine.isProcessingNeeded())
+
+        // Verify badge text & Android device type classification
+        assertEquals(AudioOutputRoute.BLUETOOTH, AudioOutputRoute.fromDeviceType(8))  // TYPE_BLUETOOTH_A2DP
+        assertEquals(AudioOutputRoute.BLUETOOTH, AudioOutputRoute.fromDeviceType(26)) // TYPE_BLE_HEADSET
+        assertEquals(AudioOutputRoute.HEADSET, AudioOutputRoute.fromDeviceType(22))   // TYPE_USB_HEADSET
+        assertEquals(AudioOutputRoute.SPEAKER, AudioOutputRoute.fromDeviceType(2))    // TYPE_BUILTIN_SPEAKER
+        assertEquals(
+            AudioOutputRoute.BLUETOOTH,
+            AudioOutputRouteMonitor.resolvePreferredRoute(listOf(2, 8)),
+        )
+        assertEquals(
+            AudioOutputRoute.SPEAKER,
+            AudioOutputRouteMonitor.resolvePreferredRoute(listOf(2)),
+        )
+
+        val speakerInfo = AudioPipelineInfo(
+            sampleRateHz = 48_000,
+            floatOutput = true,
+            hfrxEnabled = true,
+            outputRoute = AudioOutputRoute.SPEAKER,
+        )
+        assertFalse(speakerInfo.hfrxActive)
+        assertEquals("HFR-X (Loa ngoài) · 32-bit · 48 kHz", speakerInfo.badgeText("Loa ngoài"))
+        assertEquals("HFR-X · 32-bit · 48 kHz", speakerInfo.copy(outputRoute = AudioOutputRoute.BLUETOOTH).badgeText())
     }
 
     @Test
