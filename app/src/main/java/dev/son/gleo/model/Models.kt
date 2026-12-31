@@ -186,6 +186,8 @@ data class CollectionPage(
 data class ReleaseShelf(
     val title: String,
     val cards: List<Card>,
+    val moreBrowseId: String? = null,
+    val moreParams: String? = null,
 )
 
 data class ArtistPage(
@@ -196,6 +198,7 @@ data class ArtistPage(
     val subscribed: Boolean = false,
     val channelId: String? = null,
     val mixId: String? = null,
+    val shufflePlaylistId: String? = null,
     val description: String? = null,
     val topTracks: List<Track> = emptyList(),
     val topPlaylistId: String? = null,
@@ -228,10 +231,17 @@ data class ChartsData(
 
 data class SearchLead(
     val top: Card? = null,
+    val topArtistShuffleId: String? = null,
+    val topArtistMixId: String? = null,
     val correctedQuery: String? = null,
     val artists: List<Card> = emptyList(),
     val albums: List<Card> = emptyList(),
     val playlists: List<Card> = emptyList(),
+)
+
+data class SearchSuggestions(
+    val queries: List<String> = emptyList(),
+    val entities: List<Card> = emptyList(),
 )
 
 data class SearchPage(

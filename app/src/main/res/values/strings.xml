@@ -73,6 +73,8 @@
     <string name="search_playlists">Playlists</string>
     <string name="search_top_result">Top result</string>
     <string name="search_empty_hint">Search any track, artist, or album to start ad-free playback.</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="clear_search_history">Clear all</string>
     <string name="search_no_results">No results found. Try different keywords.</string>
     <string name="search_showing_for">Showing results for “%1$s”</string>
 
@@ -95,7 +97,11 @@
     <string name="subscribe">Subscribe</string>
     <string name="subscribed">Subscribed</string>
     <string name="artist_top_songs">Top songs</string>
+    <string name="artist_radio">Radio</string>
+    <string name="artist_featured_playlists">Featured playlists</string>
     <string name="artist_similar">Fans might also like</string>
+    <string name="see_all">See all</string>
+    <string name="see_all_count">See all (%1$d)</string>
     <string name="sign_in_required_library">Sign in to see your Liked Songs, playlists, albums, and listening history.</string>
     <string name="tracks_count">%1$d tracks</string>
     <string name="added_to_playlist">Added to %1$s</string>

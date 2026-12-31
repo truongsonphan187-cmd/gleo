@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.son.gleo.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -25,6 +27,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.son.gleo.R
+import dev.son.gleo.api.MusicApi
 import dev.son.gleo.model.*
 
 @Composable
@@ -32,22 +35,36 @@ fun SearchScreen(
     vm: AppViewModel,
     currentTrackId: String?,
     onPlaySong: (Track, List<Track>?) -> Unit,
+    onPlayList: (tracks: List<Track>, startIndex: Int, shuffle: Boolean, mixId: String?) -> Unit,
     onOpenCard: (Card) -> Unit,
     onMoreTrack: (Track) -> Unit,
 ) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val recentHistory by vm.searchHistory.history.collectAsState()
+    val failedMsg = stringResource(R.string.action_failed)
+
+    val showSuggestionsPanel = !vm.searchExecuted ||
+        vm.searchQuery.isBlank() ||
+        (vm.searchInputFocused && !vm.searchLoading)
+
+    BackHandler(vm.searchInputFocused && vm.searchExecuted && vm.searchQuery.isNotBlank()) {
+        focus.clearFocus()
+        keyboard?.hide()
+        vm.searchInputFocused = false
+    }
+
     Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
         OutlinedTextField(
             value = vm.searchQuery,
-            onValueChange = { vm.searchQuery = it },
+            onValueChange = { vm.onSearchQueryChanged(it) },
             singleLine = true,
             shape = RoundedCornerShape(24.dp),
             placeholder = { Text(stringResource(R.string.search_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (vm.searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { vm.searchQuery = "" }) {
+                    IconButton(onClick = { vm.clearSearch() }) {
                         Icon(Icons.Default.Close, contentDescription = stringResource(R.string.close))
                     }
                 }
@@ -58,54 +75,201 @@ fun SearchScreen(
                 keyboard?.hide()
                 vm.submitSearch()
             }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .onFocusChanged { state ->
+                    vm.searchInputFocused = state.isFocused
+                },
         )
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val tabs = listOf(
-                SearchTab.ALL to R.string.search_all,
-                SearchTab.SONGS to R.string.search_songs,
-                SearchTab.ALBUMS to R.string.search_albums,
-                SearchTab.ARTISTS to R.string.search_artists,
-                SearchTab.PLAYLISTS to R.string.search_playlists,
-            )
-            items(tabs) { (tab, labelRes) ->
-                FilterChip(
-                    selected = vm.searchTab == tab,
-                    onClick = {
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        vm.searchTab = tab
-                        if (vm.searchQuery.isNotBlank()) vm.submitSearch(tab = tab)
-                    },
-                    label = { Text(stringResource(labelRes)) },
+        if (vm.searchExecuted && !showSuggestionsPanel) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val tabs = listOf(
+                    SearchTab.ALL to R.string.search_all,
+                    SearchTab.SONGS to R.string.search_songs,
+                    SearchTab.ALBUMS to R.string.search_albums,
+                    SearchTab.ARTISTS to R.string.search_artists,
+                    SearchTab.PLAYLISTS to R.string.search_playlists,
                 )
+                items(tabs) { (tab, labelRes) ->
+                    FilterChip(
+                        selected = vm.searchTab == tab,
+                        onClick = {
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            vm.searchTab = tab
+                            if (vm.searchQuery.isNotBlank()) vm.submitSearch(tab = tab)
+                        },
+                        label = { Text(stringResource(labelRes)) },
+                    )
+                }
             }
+        } else {
+            Spacer(Modifier.height(6.dp))
         }
 
         if (vm.searchLoading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
-        if (!vm.searchExecuted) {
-            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = stringResource(R.string.search_empty_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("V-Pop", "Indie Việt", "Lofi", "Acoustic", "City Pop").forEach { chip ->
-                        SuggestionChip(
-                            onClick = {
+        if (showSuggestionsPanel) {
+            val trimmed = vm.searchQuery.trim()
+            val matchingHistory = remember(recentHistory, trimmed) {
+                vm.searchHistory.matching(trimmed)
+            }
+            val liveQueries = remember(vm.searchSuggestions.queries, matchingHistory) {
+                val histSet = matchingHistory.map { it.lowercase() }.toSet()
+                vm.searchSuggestions.queries.filterNot { it.lowercase() in histSet }
+            }
+            val liveEntities = vm.searchSuggestions.entities
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 24.dp),
+            ) {
+                // 1. Recent Searches (empty box or prefix matches while typing)
+                if (matchingHistory.isNotEmpty()) {
+                    if (trimmed.isEmpty()) {
+                        item(key = "recent_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.search_recent),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { vm.searchHistory.clear() }) {
+                                    Text(stringResource(R.string.clear_search_history))
+                                }
+                            }
+                        }
+                    }
+                    items(
+                        count = matchingHistory.size,
+                        key = { i -> "rh_${matchingHistory[i]}_$i" },
+                        contentType = { "suggestion_history" },
+                    ) { i ->
+                        val q = matchingHistory[i]
+                        SearchSuggestionRow(
+                            text = q,
+                            isHistory = true,
+                            onSelect = {
                                 focus.clearFocus()
-                                vm.submitSearch(query = chip)
+                                keyboard?.hide()
+                                vm.submitSearch(query = q)
                             },
-                            label = { Text(chip) },
+                            onFill = { vm.onSearchQueryChanged(q) },
+                            onDelete = if (trimmed.isEmpty()) {
+                                { vm.searchHistory.remove(q) }
+                            } else null,
                         )
+                    }
+                }
+
+                // 2. Live YouTube Music autocomplete query completions
+                if (trimmed.isNotEmpty() && liveQueries.isNotEmpty()) {
+                    items(
+                        count = liveQueries.size,
+                        key = { i -> "sq_${liveQueries[i]}_$i" },
+                        contentType = { "suggestion_query" },
+                    ) { i ->
+                        val q = liveQueries[i]
+                        SearchSuggestionRow(
+                            text = q,
+                            isHistory = false,
+                            onSelect = {
+                                focus.clearFocus()
+                                keyboard?.hide()
+                                vm.submitSearch(query = q)
+                            },
+                            onFill = { vm.onSearchQueryChanged(q) },
+                        )
+                    }
+                }
+
+                // 3. Direct Entity matches while typing (1-tap straight to Artist Page or Song!)
+                if (trimmed.isNotEmpty() && liveEntities.isNotEmpty()) {
+                    item(key = "live_entities_div") {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    }
+                    items(
+                        count = liveEntities.size,
+                        key = { i -> "se_${liveEntities[i].title}_$i" },
+                        contentType = { "suggestion_entity" },
+                    ) { i ->
+                        val card = liveEntities[i]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tactileClickable(pressedScale = 0.985f) {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    vm.searchHistory.record(card.title)
+                                    vm.searchInputFocused = false
+                                    onOpenCard(card)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ArtworkBox(card.artworkUrl, Modifier.size(48.dp), cornerRadius = 8.dp, round = card.round, targetPx = 226)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(card.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (card.subtitle.isNotBlank()) {
+                                    Text(
+                                        card.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = if (card.target is MediaTarget.Song) Icons.Default.PlayArrow else Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                // 4. Quick discovery chips when search box is empty
+                if (trimmed.isEmpty()) {
+                    item(key = "quick_chips") {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.search_empty_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf("V-Pop", "US-UK", "Indie Việt", "Lofi", "Acoustic", "City Pop").forEach { chip ->
+                                    SuggestionChip(
+                                        onClick = {
+                                            focus.clearFocus()
+                                            keyboard?.hide()
+                                            vm.submitSearch(query = chip)
+                                        },
+                                        label = { Text(chip) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -163,11 +327,13 @@ fun SearchScreen(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
+                        val artistTarget = topCard.target as? MediaTarget.Artist
+                        val loadingThisArtist = artistTarget != null && vm.artistPlayLoadingId == artistTarget.id
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
-                                .tactileClickable(pressedScale = 0.97f) {
+                                .tactileClickable(pressedScale = 0.98f) {
                                     focus.clearFocus()
                                     keyboard?.hide()
                                     onOpenCard(topCard)
@@ -175,15 +341,63 @@ fun SearchScreen(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             shape = RoundedCornerShape(16.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ArtworkBox(topCard.artworkUrl, Modifier.size(64.dp), cornerRadius = 10.dp, round = topCard.round)
-                                Spacer(Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(topCard.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(topCard.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    ArtworkBox(topCard.artworkUrl, Modifier.size(64.dp), cornerRadius = 10.dp, round = topCard.round, targetPx = 256)
+                                    Spacer(Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(topCard.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(topCard.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (artistTarget != null) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            enabled = !loadingThisArtist,
+                                            onClick = {
+                                                focus.clearFocus()
+                                                keyboard?.hide()
+                                                vm.playArtistCatalog(
+                                                    artistId = artistTarget.id,
+                                                    shuffle = false,
+                                                    onReady = onPlayList,
+                                                    onFailed = { vm.showToast(failedMsg) },
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        ) {
+                                            if (loadingThisArtist) {
+                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            }
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(stringResource(R.string.play_all))
+                                        }
+                                        FilledTonalButton(
+                                            enabled = !loadingThisArtist,
+                                            onClick = {
+                                                focus.clearFocus()
+                                                keyboard?.hide()
+                                                vm.playArtistCatalog(
+                                                    artistId = artistTarget.id,
+                                                    shuffle = true,
+                                                    onReady = onPlayList,
+                                                    onFailed = { vm.showToast(failedMsg) },
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        ) {
+                                            Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(stringResource(R.string.shuffle))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -209,12 +423,39 @@ fun SearchScreen(
             if (vm.searchTab == SearchTab.ALL || vm.searchTab == SearchTab.SONGS) {
                 if (vm.searchSongs.isNotEmpty()) {
                     item {
-                        Text(
-                            text = stringResource(R.string.search_songs),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.search_songs),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    val clean = MusicApi.dedupeTracksByTitle(vm.searchSongs)
+                                    onPlayList(clean, 0, false, null)
+                                },
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Text(stringResource(R.string.play_all))
+                            }
+                            IconButton(
+                                onClick = {
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                    val clean = MusicApi.dedupeTracksByTitle(vm.searchSongs)
+                                    onPlayList(clean, 0, true, null)
+                                },
+                            ) {
+                                Icon(Icons.Default.Shuffle, contentDescription = stringResource(R.string.shuffle), modifier = Modifier.size(20.dp))
+                            }
+                        }
                     }
                     items(
                         count = vm.searchSongs.size,
@@ -283,6 +524,56 @@ fun SearchScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchSuggestionRow(
+    text: String,
+    isHistory: Boolean,
+    onSelect: () -> Unit,
+    onFill: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+            .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (isHistory) Icons.Default.History else Icons.Default.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (onDelete != null) {
+            IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.remove),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        IconButton(onClick = onFill, modifier = Modifier.size(40.dp)) {
+            Icon(
+                imageVector = Icons.Default.NorthWest,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -388,26 +679,7 @@ fun LibraryScreen(
             return
         }
 
-        val searchListState = rememberLazyListState()
-        val hasMoreSearch = vm.searchSongsContinuation != null &&
-            (vm.searchTab == SearchTab.ALL || vm.searchTab == SearchTab.SONGS)
-        val nearSearchEnd by remember(hasMoreSearch) {
-            derivedStateOf {
-                if (!hasMoreSearch) return@derivedStateOf false
-                val info = searchListState.layoutInfo
-                val total = info.totalItemsCount
-                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-                total > 0 && lastVisible >= total - 4
-            }
-        }
-        LaunchedEffect(nearSearchEnd, vm.searchLoadingMore, vm.searchLoadMoreError, vm.searchSongsContinuation) {
-            if (nearSearchEnd && !vm.searchLoadingMore && !vm.searchLoadMoreError) {
-                vm.loadMoreSearchSongs()
-            }
-        }
-
         LazyColumn(
-            state = searchListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {

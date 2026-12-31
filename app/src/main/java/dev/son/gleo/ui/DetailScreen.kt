@@ -50,6 +50,7 @@ fun DetailScreen(
         is DetailRoute.Album -> vm.detailCollection?.title.orEmpty()
         is DetailRoute.Playlist -> vm.detailCollection?.title?.ifBlank { route.titleHint } ?: route.titleHint
         is DetailRoute.Artist -> vm.detailArtist?.name.orEmpty()
+        is DetailRoute.ArtistReleases -> route.title.ifBlank { vm.detailReleaseGrid?.first.orEmpty() }
         is DetailRoute.Settings -> stringResource(R.string.settings)
     }
 
@@ -296,6 +297,8 @@ fun DetailScreen(
 
             is DetailRoute.Artist -> {
                 val artist = vm.detailArtist ?: return
+                val allArtistTracks = vm.detailArtistAllTracks
+                val catalogLoading = vm.artistPlayLoadingId == artist.id
                 LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                     item {
                         Column(
@@ -305,16 +308,62 @@ fun DetailScreen(
                             ArtworkBox(artist.bannerUrl, Modifier.size(156.dp), round = true, targetPx = 720, highQuality = true)
                             Spacer(Modifier.height(12.dp))
                             Text(artist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            artist.subscribers?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val metaLine = buildString {
+                                artist.subscribers?.let { append(it) }
+                                if (allArtistTracks.size > artist.topTracks.size) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append(stringResource(R.string.tracks_count, allArtistTracks.size))
+                                }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (artist.topTracks.isNotEmpty()) {
-                                    Button(onClick = { onPlayList(artist.topTracks, 0, false, artist.mixId) }) {
-                                        Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                        Spacer(Modifier.width(6.dp))
+                            if (metaLine.isNotBlank()) {
+                                Text(metaLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (artist.topTracks.isNotEmpty() || artist.topPlaylistId != null) {
+                                    Button(
+                                        enabled = !catalogLoading,
+                                        onClick = {
+                                            vm.playArtistCatalog(
+                                                artistId = artist.id,
+                                                shuffle = false,
+                                                onReady = onPlayList,
+                                                onFailed = { vm.showToast(failedMsg) },
+                                            )
+                                        },
+                                    ) {
+                                        if (catalogLoading) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                        }
+                                        Spacer(Modifier.width(4.dp))
                                         Text(stringResource(R.string.play_all))
+                                    }
+                                    FilledTonalButton(
+                                        enabled = !catalogLoading,
+                                        onClick = {
+                                            vm.playArtistCatalog(
+                                                artistId = artist.id,
+                                                shuffle = true,
+                                                onReady = onPlayList,
+                                                onFailed = { vm.showToast(failedMsg) },
+                                            )
+                                        },
+                                    ) {
+                                        Icon(Icons.Default.Shuffle, contentDescription = null)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.shuffle))
+                                    }
+                                }
+                                if (artist.topTracks.isNotEmpty() && artist.mixId != null) {
+                                    OutlinedButton(onClick = { onPlayList(artist.topTracks, 0, false, artist.mixId) }) {
+                                        Icon(Icons.Default.Radio, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.artist_radio))
                                     }
                                 }
                                 if (signedIn && artist.channelId != null) {
@@ -328,12 +377,38 @@ fun DetailScreen(
 
                     if (artist.topTracks.isNotEmpty()) {
                         item {
-                            Text(
-                                text = stringResource(R.string.artist_top_songs),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.artist_top_songs),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val topPl = artist.topPlaylistId
+                                if (!topPl.isNullOrBlank()) {
+                                    TextButton(
+                                        onClick = {
+                                            vm.openDetail(
+                                                DetailRoute.Playlist(
+                                                    id = topPl,
+                                                    titleHint = artist.name,
+                                                )
+                                            )
+                                        },
+                                    ) {
+                                        Text(
+                                            if (allArtistTracks.size > artist.topTracks.size) {
+                                                stringResource(R.string.see_all_count, allArtistTracks.size)
+                                            } else {
+                                                stringResource(R.string.see_all)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                         items(
                             count = artist.topTracks.size,
@@ -344,20 +419,49 @@ fun DetailScreen(
                             SongRow(
                                 track = track,
                                 active = track.id == currentTrackId,
-                                onClick = { onPlayList(artist.topTracks, idx, false, artist.mixId) },
+                                downloaded = offlineState.isDownloaded(track.id),
+                                onClick = {
+                                    vm.playArtistCatalog(
+                                        artistId = artist.id,
+                                        shuffle = false,
+                                        startTrackId = track.id,
+                                        onReady = onPlayList,
+                                        onFailed = { onPlayList(artist.topTracks, idx, false, null) },
+                                    )
+                                },
                                 onMoreClick = { onMoreTrack(track, false) },
                             )
                         }
                     }
 
-                    artist.releases.forEach { shelf ->
-                        item {
-                            Text(
-                                text = shelf.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            )
+                    artist.releases.forEachIndexed { rIdx, shelf ->
+                        item(key = "rel_${shelf.title}_$rIdx") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = shelf.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (!shelf.moreBrowseId.isNullOrBlank()) {
+                                    TextButton(
+                                        onClick = {
+                                            vm.openDetail(
+                                                DetailRoute.ArtistReleases(
+                                                    browseId = shelf.moreBrowseId,
+                                                    params = shelf.moreParams,
+                                                    title = "${artist.name} · ${shelf.title}",
+                                                )
+                                            )
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.see_all))
+                                    }
+                                }
+                            }
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -369,8 +473,27 @@ fun DetailScreen(
                         }
                     }
 
+                    if (artist.playlists.isNotEmpty()) {
+                        item(key = "artist_playlists") {
+                            Text(
+                                text = stringResource(R.string.artist_featured_playlists),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(artist.playlists) { card ->
+                                    MediaCardItem(card = card, onClick = { onOpenCard(card) })
+                                }
+                            }
+                        }
+                    }
+
                     if (artist.similar.isNotEmpty()) {
-                        item {
+                        item(key = "artist_similar") {
                             Text(
                                 text = stringResource(R.string.artist_similar),
                                 style = MaterialTheme.typography.titleMedium,
@@ -384,6 +507,34 @@ fun DetailScreen(
                                 items(artist.similar) { card ->
                                     MediaCardItem(card = card, onClick = { onOpenCard(card) }, width = 130.dp)
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            is DetailRoute.ArtistReleases -> {
+                val cards = vm.detailReleaseGrid?.second.orEmpty()
+                val rows = remember(cards) { cards.chunked(2) }
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(
+                        count = rows.size,
+                        key = { i -> "rg_$i" },
+                    ) { rowIdx ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            rows[rowIdx].forEach { card ->
+                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                                    MediaCardItem(card = card, onClick = { onOpenCard(card) }, width = 172.dp)
+                                }
+                            }
+                            if (rows[rowIdx].size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }

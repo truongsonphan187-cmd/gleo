@@ -21,6 +21,7 @@ sealed interface DetailRoute {
     data class Album(val id: String) : DetailRoute
     data class Playlist(val id: String, val titleHint: String = "") : DetailRoute
     data class Artist(val id: String) : DetailRoute
+    data class ArtistReleases(val browseId: String, val params: String? = null, val title: String) : DetailRoute
     data class MoodCategory(val params: String, val title: String) : DetailRoute
     data object LikedSongs : DetailRoute
     data object History : DetailRoute
@@ -37,6 +38,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val lyrics = app.lyrics
     val offline = app.offline
     val audioCache = app.audioCache
+    val searchHistory = app.searchHistory
     val updater = app.updater
 
     // In-app GitHub Releases updater state
@@ -82,12 +84,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var searchSongs by mutableStateOf<List<Track>>(emptyList())
     var searchSongsContinuation by mutableStateOf<String?>(null)
     var searchCards by mutableStateOf<List<Card>>(emptyList())
+    var searchSuggestions by mutableStateOf(SearchSuggestions())
+    var searchInputFocused by mutableStateOf(false)
     var searchLoading by mutableStateOf(false)
     var searchLoadingMore by mutableStateOf(false)
     var searchLoadMoreError by mutableStateOf(false)
     var searchError by mutableStateOf(false)
     var searchExecuted by mutableStateOf(false)
+    var artistPlayLoadingId by mutableStateOf<String?>(null)
     private var searchJob: Job? = null
+    private var suggestionsJob: Job? = null
+    private var artistPlayJob: Job? = null
 
     // Library
     var savedPlaylists by mutableStateOf<List<Card>>(emptyList())
@@ -100,6 +107,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // Active detail page data
     var detailCollection by mutableStateOf<CollectionPage?>(null)
     var detailArtist by mutableStateOf<ArtistPage?>(null)
+    var detailArtistAllTracks by mutableStateOf<List<Track>>(emptyList())
+    var detailArtistAllTracksLoading by mutableStateOf(false)
+    var detailReleaseGrid by mutableStateOf<Pair<String, List<Card>>?>(null)
     var detailMood by mutableStateOf<MoodPage?>(null)
     var detailHistory by mutableStateOf<List<Track>>(emptyList())
     var detailLoading by mutableStateOf(false)
@@ -108,6 +118,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var detailError by mutableStateOf(false)
     var detailSaved by mutableStateOf(false)
     private var detailJob: Job? = null
+    private var artistCatalogJob: Job? = null
 
     init {
         loadHome()
@@ -337,11 +348,56 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------------------------------------------------------- Search
 
+    fun onSearchQueryChanged(newQuery: String) {
+        searchQuery = newQuery
+        val trimmed = newQuery.trim()
+        suggestionsJob?.cancel()
+        if (trimmed.isEmpty()) {
+            searchJob?.cancel()
+            searchLoading = false
+            searchExecuted = false
+            searchError = false
+            searchSuggestions = SearchSuggestions()
+            return
+        }
+        searchInputFocused = true
+        suggestionsJob = viewModelScope.launch {
+            delay(200L)
+            val res = withContext(Dispatchers.IO) {
+                runCatching { api.searchSuggestions(trimmed) }.getOrDefault(SearchSuggestions())
+            }
+            if (searchQuery.trim() == trimmed) {
+                searchSuggestions = res
+            }
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        suggestionsJob?.cancel()
+        searchQuery = ""
+        searchLoading = false
+        searchExecuted = false
+        searchError = false
+        searchSuggestions = SearchSuggestions()
+    }
+
+    fun openSearchForQuery(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        backStack.clear()
+        currentTab = MainTab.SEARCH
+        submitSearch(query = clean, tab = SearchTab.ALL)
+    }
+
     fun submitSearch(query: String = searchQuery, tab: SearchTab = searchTab) {
         val trimmed = query.trim()
-        searchQuery = query
+        searchQuery = trimmed
         searchTab = tab
+        searchInputFocused = false
+        suggestionsJob?.cancel()
         if (trimmed.isEmpty()) return
+        searchHistory.record(trimmed)
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             searchLoading = true
@@ -380,6 +436,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 searchCards = cards
             }.onFailure {
                 searchError = true
+            }
+        }
+    }
+
+    /**
+     * Resolves an artist's full official song catalog (via YouTube Music's topPlaylistId,
+     * typically 50-100+ tracks) so Play All / Shuffle plays ALL songs of that artist cleanly.
+     */
+    fun playArtistCatalog(
+        artistId: String,
+        shuffle: Boolean,
+        startTrackId: String? = null,
+        onReady: (tracks: List<Track>, startIndex: Int, shuffle: Boolean, mixId: String?) -> Unit,
+        onFailed: () -> Unit,
+    ) {
+        // Fast path: full catalog already loaded for the open Artist page
+        val curArtist = detailArtist
+        if (curArtist != null && curArtist.id == artistId && detailArtistAllTracks.isNotEmpty()) {
+            val idx = startTrackId?.let { id -> detailArtistAllTracks.indexOfFirst { it.id == id } }
+                ?.takeIf { it >= 0 } ?: 0
+            onReady(detailArtistAllTracks, idx, shuffle, null)
+            return
+        }
+        artistPlayJob?.cancel()
+        artistPlayLoadingId = artistId
+        artistPlayJob = viewModelScope.launch {
+            val tracks = withContext(Dispatchers.IO) {
+                runCatching {
+                    val artist = if (curArtist != null && curArtist.id == artistId) curArtist else api.artist(artistId)
+                    val plId = artist.topPlaylistId
+                    val full = if (!plId.isNullOrBlank()) {
+                        runCatching { api.playlist(plId, limit = 200).tracks }.getOrDefault(emptyList())
+                    } else emptyList()
+                    if (full.isNotEmpty()) full else artist.topTracks
+                }.getOrDefault(emptyList())
+            }
+            artistPlayLoadingId = null
+            if (tracks.isEmpty()) {
+                onFailed()
+            } else {
+                if (detailArtist?.id == artistId) {
+                    detailArtistAllTracks = tracks
+                }
+                val idx = startTrackId?.let { id -> tracks.indexOfFirst { it.id == id } }
+                    ?.takeIf { it >= 0 } ?: 0
+                onReady(tracks, idx, shuffle, null)
             }
         }
     }
@@ -485,11 +587,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         detailJob?.cancel()
+        artistCatalogJob?.cancel()
         detailJob = viewModelScope.launch {
             detailLoading = true
             detailError = false
             detailCollection = null
             detailArtist = null
+            detailArtistAllTracks = emptyList()
+            detailArtistAllTracksLoading = false
+            detailReleaseGrid = null
             detailMood = null
             detailHistory = emptyList()
             detailSaved = false
@@ -499,6 +605,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         is DetailRoute.Album -> detailCollection = api.album(route.id)
                         is DetailRoute.Playlist -> detailCollection = api.playlist(route.id)
                         is DetailRoute.Artist -> detailArtist = api.artist(route.id)
+                        is DetailRoute.ArtistReleases -> detailReleaseGrid = api.artistReleases(route.browseId, route.params)
                         is DetailRoute.MoodCategory -> detailMood = api.mood(route.params)
                         is DetailRoute.LikedSongs -> {
                             val liked = api.likedSongs()
@@ -511,8 +618,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             detailLoading = false
-            if (res.isFailure) detailError = true
-            else checkSignedOut()
+            if (res.isFailure) {
+                detailError = true
+            } else {
+                checkSignedOut()
+                // Pre-load full artist catalog (all 50-100+ songs) in background so Play All / Shuffle is instant!
+                if (route is DetailRoute.Artist) {
+                    val artist = detailArtist
+                    val topPl = artist?.topPlaylistId
+                    if (artist != null && !topPl.isNullOrBlank()) {
+                        detailArtistAllTracksLoading = true
+                        artistCatalogJob = viewModelScope.launch {
+                            val full = withContext(Dispatchers.IO) {
+                                runCatching { api.playlist(topPl, limit = 200).tracks }.getOrDefault(emptyList())
+                            }
+                            if (detailArtist?.id == artist.id) {
+                                detailArtistAllTracks = full.ifEmpty { artist.topTracks }
+                                detailArtistAllTracksLoading = false
+                            }
+                        }
+                    } else if (artist != null) {
+                        detailArtistAllTracks = artist.topTracks
+                    }
+                }
+            }
         }
     }
 

@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.son.gleo
 
+import dev.son.gleo.api.InnerTubeClient
 import dev.son.gleo.api.MusicApi
+import dev.son.gleo.auth.InMemorySessionStore
 import dev.son.gleo.model.Link
+import dev.son.gleo.model.MediaTarget
 import dev.son.gleo.model.Track
 import dev.son.gleo.playback.PersistedQueue
 import dev.son.gleo.playback.QueueMode
 import dev.son.gleo.playback.QueuePersistence
+import dev.son.gleo.storage.SearchHistoryStore
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -147,5 +152,59 @@ class MusicParserAndQueueTest {
         } finally {
             tmp.delete()
         }
+    }
+
+    @Test
+    fun searchHistoryStoreDeduplicatesOrdersAndMatchesPrefix() {
+        var list = emptyList<String>()
+        list = SearchHistoryStore.recordInto(list, "  Michael Jackson  ")
+        list = SearchHistoryStore.recordInto(list, "Sơn Tùng M-TP")
+        list = SearchHistoryStore.recordInto(list, "michael jackson")
+        assertEquals(listOf("michael jackson", "Sơn Tùng M-TP"), list)
+
+        val matched = SearchHistoryStore.filterMatching(list, "mic")
+        assertEquals(listOf("michael jackson"), matched)
+        assertEquals(list, SearchHistoryStore.filterMatching(list, ""))
+    }
+
+    @Test
+    fun dedupeTracksByTitleRemovesDuplicateAlbumVersions() {
+        val tracks = listOf(
+            Track("7CTJcHjkq0E", "Billie Jean", listOf(Link("Michael Jackson"))),
+            Track("Kr4EQDVETuA", "Billie Jean", listOf(Link("Michael Jackson"))),
+            Track("oRdxUFDoQe0", "Beat It (Official Audio)", listOf(Link("Michael Jackson"))),
+            Track("kOnqjkJTMaA", "Beat It", listOf(Link("Michael Jackson"))),
+            Track("h_D3VFfhvs4", "Smooth Criminal", listOf(Link("Michael Jackson"))),
+        )
+        val deduped = MusicApi.dedupeTracksByTitle(tracks)
+        assertEquals(listOf("7CTJcHjkq0E", "oRdxUFDoQe0", "h_D3VFfhvs4"), deduped.map { it.id })
+    }
+
+    @Test
+    fun liveSearchSuggestionsAndMichaelJacksonFullCatalog() {
+        assumeTrue(System.getenv("LIVE_MUSIC_TEST") == "1")
+        val api = MusicApi(InnerTubeClient(InMemorySessionStore()) { "en" to "US" })
+
+        val sug = api.searchSuggestions("michael jack")
+        assertTrue("Expected live autocomplete queries", sug.queries.isNotEmpty())
+        assertTrue("Expected Michael Jackson entity in live suggestions", sug.entities.any { it.target is MediaTarget.Artist })
+
+        val lead = api.searchLead("michael jackson")
+        val topArtist = lead.top?.target as? MediaTarget.Artist
+        assertNotNull("Expected Michael Jackson as Top Result Artist", topArtist)
+        assertTrue("Expected related playlists/artists in search lead", lead.playlists.isNotEmpty() || lead.artists.isNotEmpty())
+
+        val artist = api.artist(topArtist!!.id)
+        assertNotNull("Expected topPlaylistId for all Michael Jackson songs", artist.topPlaylistId)
+        val fullCatalog = api.playlist(artist.topPlaylistId!!, limit = 200)
+        assertTrue(
+            "Expected >= 50 official Michael Jackson tracks, got ${fullCatalog.tracks.size}",
+            fullCatalog.tracks.size >= 50,
+        )
+
+        val albumsShelf = artist.releases.firstOrNull { !it.moreBrowseId.isNullOrBlank() }
+        assertNotNull("Expected See-all albums link on Michael Jackson page", albumsShelf)
+        val (_, allAlbums) = api.artistReleases(albumsShelf!!.moreBrowseId!!, albumsShelf.moreParams)
+        assertTrue("Expected >= 15 Michael Jackson albums, got ${allAlbums.size}", allAlbums.size >= 15)
     }
 }

@@ -21,6 +21,7 @@ import dev.son.gleo.playback.SmartPlaybackController
 import dev.son.gleo.settings.AppSettings
 import dev.son.gleo.storage.AudioCache
 import dev.son.gleo.storage.OfflineStore
+import dev.son.gleo.storage.SearchHistoryStore
 import dev.son.gleo.update.AppUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +80,8 @@ class GleoApp : Application(), ImageLoaderFactory {
         private set
     lateinit var queuePersistence: QueuePersistence
         private set
+    lateinit var searchHistory: SearchHistoryStore
+        private set
     lateinit var updater: AppUpdater
         private set
 
@@ -110,6 +113,7 @@ class GleoApp : Application(), ImageLoaderFactory {
             settings = settings,
         )
         queuePersistence = QueuePersistence(this)
+        searchHistory = SearchHistoryStore(this)
         updater = AppUpdater(this)
         updater.cleanupOldApks()
         offline.syncKeptPlaylists()

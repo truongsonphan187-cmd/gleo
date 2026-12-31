@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -471,6 +472,8 @@ fun NowPlayingScreen(
     onAddToPlaylist: () -> Unit,
     onStartRadio: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenArtist: () -> Unit = {},
+    onOpenMore: () -> Unit = {},
 ) {
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var sleepSheetOpen by remember { mutableStateOf(false) }
@@ -704,7 +707,6 @@ fun NowPlayingScreen(
                         CompactLyricsControls(
                             playing = playing,
                             hasError = hasError,
-                            hasPrev = hasPrev,
                             hasNext = hasNext,
                             onTogglePlay = onTogglePlay,
                             onPrev = triggerPrev,
@@ -759,6 +761,8 @@ fun NowPlayingScreen(
                                         onOpenLyrics = { showLyrics = true },
                                         onStartRadio = onStartRadio,
                                         onOpenQueue = onOpenQueue,
+                                        onOpenArtist = onOpenArtist,
+                                        onOpenMore = onOpenMore,
                                     )
                                 }
                             }
@@ -805,6 +809,8 @@ fun NowPlayingScreen(
                                     onOpenLyrics = { showLyrics = true },
                                     onStartRadio = onStartRadio,
                                     onOpenQueue = onOpenQueue,
+                                    onOpenArtist = onOpenArtist,
+                                    onOpenMore = onOpenMore,
                                 )
                                 Spacer(Modifier.height(14.dp))
                             }
@@ -821,7 +827,6 @@ fun NowPlayingScreen(
 private fun CompactLyricsControls(
     playing: Boolean,
     hasError: Boolean,
-    hasPrev: Boolean,
     hasNext: Boolean,
     onTogglePlay: () -> Unit,
     onPrev: () -> Unit,
@@ -836,7 +841,7 @@ private fun CompactLyricsControls(
         IconButton(onClick = onCloseLyrics) {
             Icon(Icons.Default.Album, contentDescription = stringResource(R.string.now_playing))
         }
-        IconButton(onClick = onPrev, enabled = hasPrev) {
+        IconButton(onClick = onPrev) {
             Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.prev_track), modifier = Modifier.size(30.dp))
         }
         TactilePlayButton(
@@ -877,6 +882,8 @@ private fun PlayerControlsBlock(
     onOpenLyrics: () -> Unit,
     onStartRadio: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenArtist: () -> Unit,
+    onOpenMore: () -> Unit,
 ) {
     val haptics = rememberGleoHaptics()
     Row(
@@ -898,6 +905,13 @@ private fun PlayerControlsBlock(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            haptics.tick()
+                            onOpenArtist()
+                        }
+                        .padding(vertical = 2.dp),
                 )
             }
         }
@@ -909,6 +923,12 @@ private fun PlayerControlsBlock(
             IconButton(onClick = onAddToPlaylist) {
                 Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = stringResource(R.string.add_to_playlist))
             }
+        }
+        IconButton(onClick = {
+            haptics.tick()
+            onOpenMore()
+        }) {
+            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more))
         }
     }
 
@@ -943,12 +963,12 @@ private fun PlayerControlsBlock(
                 tint = if (shuffleEnabled || smartShuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // Always enabled so tapping Previous on track #1 cleanly restarts from 0:00
         IconButton(
             onClick = {
                 haptics.tick()
                 onPrev()
             },
-            enabled = hasPrev,
         ) {
             Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.prev_track), modifier = Modifier.size(34.dp))
         }
@@ -1163,7 +1183,10 @@ fun QueueSheet(
                     Text(stringResource(R.string.queue_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                val queueListState = rememberLazyListState(
+                    initialFirstVisibleItemIndex = (currentIndex - 1).coerceAtLeast(0),
+                )
+                LazyColumn(state = queueListState, contentPadding = PaddingValues(bottom = 24.dp)) {
                     items(
                         count = tracks.size,
                         key = { index -> "${tracks[index].id}_$index" },

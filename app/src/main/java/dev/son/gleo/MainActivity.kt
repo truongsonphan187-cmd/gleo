@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity() {
 
             var queueTracks by remember { mutableStateOf(emptyList<Track>()) }
             var currentIndex by remember { mutableIntStateOf(-1) }
+            var hasPrevItem by remember { mutableStateOf(false) }
+            var hasNextItem by remember { mutableStateOf(false) }
             var isPlaying by remember { mutableStateOf(false) }
             var isBuffering by remember { mutableStateOf(false) }
             var rawError by remember { mutableStateOf(false) }
@@ -144,6 +146,8 @@ class MainActivity : ComponentActivity() {
                         queueTracks = List(player.mediaItemCount) { MediaItems.toTrack(player.getMediaItemAt(it)) }
                     }
                     currentIndex = player.currentMediaItemIndex
+                    hasPrevItem = player.hasPreviousMediaItem()
+                    hasNextItem = player.hasNextMediaItem()
                     isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED
                     isBuffering = player.playbackState == Player.STATE_BUFFERING
                     rawError = player.playerError != null
@@ -219,6 +223,8 @@ class MainActivity : ComponentActivity() {
                             queueTracks = queueTracks,
                             currentIndex = currentIndex,
                             currentTrack = currentTrack,
+                            hasPrevItem = hasPrevItem,
+                            hasNextItem = hasNextItem,
                             isPlaying = isPlaying,
                             isLoading = isLoading,
                             hasError = hasError,
@@ -250,6 +256,8 @@ private fun MainShell(
     queueTracks: List<Track>,
     currentIndex: Int,
     currentTrack: Track?,
+    hasPrevItem: Boolean,
+    hasNextItem: Boolean,
     isPlaying: Boolean,
     isLoading: Boolean,
     hasError: Boolean,
@@ -360,6 +368,7 @@ private fun MainShell(
     fun playSingleWithRadio(track: Track) {
         onFirstPlay()
         playStartJob?.cancel()
+        PlaybackBridge.smartController?.setSmartShuffleEnabled(false)
         player.shuffleModeEnabled = false
         val cachedHls = if (needsProactiveHls(track.id)) vm.streams.cachedHls(track.id) else null
         if (!needsProactiveHls(track.id) || cachedHls != null) {
@@ -392,11 +401,14 @@ private fun MainShell(
         if (tracks.isEmpty()) return
         onFirstPlay()
         playStartJob?.cancel()
+        PlaybackBridge.smartController?.setSmartShuffleEnabled(false)
         val mode = if (mixId != null) QueueMode.RADIO else QueueMode.LIST
-        val idx = if (shuffle) tracks.indices.random() else startIndex.coerceIn(0, tracks.lastIndex)
-        val firstTrack = tracks[idx]
-        val items = tracks.map { buildItem(it, mode, mixId) }
-        player.shuffleModeEnabled = shuffle
+        // Shuffle the actual queue order upfront so QueueSheet matches real upcoming playback order 1:1.
+        val ordered = if (shuffle) tracks.shuffled() else tracks
+        val idx = if (shuffle) 0 else startIndex.coerceIn(0, ordered.lastIndex)
+        val firstTrack = ordered[idx]
+        val items = ordered.map { buildItem(it, mode, mixId) }
+        player.shuffleModeEnabled = false
         if (!needsProactiveHls(firstTrack.id) || vm.streams.cachedHls(firstTrack.id) != null) {
             player.setMediaItems(items, idx, 0L)
             player.prepare()
@@ -685,8 +697,8 @@ private fun MainShell(
                                 playing = isPlaying,
                                 loading = isLoading,
                                 hasError = hasError,
-                                hasPrev = currentIndex > 0,
-                                hasNext = currentIndex < queueTracks.lastIndex,
+                                hasPrev = hasPrevItem,
+                                hasNext = hasNextItem,
                                 signedIn = signedIn,
                                 isLiked = t.likeId in vm.likedIds,
                                 onExpand = { expandedPlayer = true },
@@ -820,7 +832,11 @@ private fun MainShell(
                         MainTab.SEARCH -> SearchScreen(
                             vm = vm,
                             currentTrackId = currentTrack?.id,
-                            onPlaySong = { track, _ -> playSingleWithRadio(track) },
+                            onPlaySong = { track, list ->
+                                if (list != null) playList(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), false, null)
+                                else playSingleWithRadio(track)
+                            },
+                            onPlayList = ::playList,
                             onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
                             onMoreTrack = { actionTrack = it to false },
                         )
@@ -868,8 +884,8 @@ private fun MainShell(
                     playing = isPlaying,
                     loading = isLoading,
                     hasError = hasError,
-                    hasPrev = currentIndex > 0,
-                    hasNext = currentIndex < queueTracks.lastIndex,
+                    hasPrev = hasPrevItem,
+                    hasNext = hasNextItem,
                     shuffleEnabled = shuffleOn,
                     smartShuffleEnabled = smartShuffleOn,
                     repeatMode = repeatMode,
@@ -925,6 +941,18 @@ private fun MainShell(
                     },
                     onStartRadio = { playSingleWithRadio(activeTrack) },
                     onOpenQueue = { queueSheetOpen = true },
+                    onOpenArtist = {
+                        val artistLink = activeTrack.artists.firstOrNull()
+                        if (artistLink != null) {
+                            expandedPlayer = false
+                            if (!artistLink.id.isNullOrBlank()) {
+                                vm.openDetail(DetailRoute.Artist(artistLink.id))
+                            } else {
+                                vm.openSearchForQuery(artistLink.name)
+                            }
+                        }
+                    },
+                    onOpenMore = { actionTrack = activeTrack to false },
                 )
             }
         }

@@ -76,6 +76,13 @@ class MusicApi(val client: InnerTubeClient) {
 
     // ---------------------------------------------------------------- Search
 
+    fun searchSuggestions(input: String, auth: Boolean = client.isSignedIn()): SearchSuggestions {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return SearchSuggestions()
+        val v = client.call("music/get_search_suggestions", JSONObject().put("input", trimmed), auth)
+        return parseSearchSuggestions(v)
+    }
+
     fun searchLead(query: String, auth: Boolean = client.isSignedIn()): SearchLead {
         val v = client.call("search", JSONObject().put("query", query), auth)
         return parseSearchLead(v)
@@ -152,6 +159,24 @@ class MusicApi(val client: InnerTubeClient) {
             if (auth && e.status in setOf(401, 403)) client.call("browse", body, false) else throw e
         }
         return parseArtist(v, browseId) ?: throw IOException("Empty artist response")
+    }
+
+    fun artistReleases(
+        browseId: String,
+        params: String? = null,
+        auth: Boolean = client.isSignedIn(),
+    ): Pair<String, List<Card>> {
+        val body = JSONObject().put("browseId", browseId)
+        if (!params.isNullOrBlank()) body.put("params", params)
+        val v = client.call("browse", body, auth)
+        val title = v.obj("header").obj("musicHeaderRenderer").obj("title").runsText().orEmpty()
+        val sections = browseSections(v)
+        val grid = gridCards(sections)
+        if (grid.isNotEmpty()) return title to grid
+        val listCards = sections.objects()
+            .flatMap { it.obj("musicShelfRenderer").optJSONArray("contents").objects() }
+            .mapNotNull { parseListCard(it.obj("musicResponsiveListItemRenderer")) }
+        return title to listCards
     }
 
     // ------------------------------------------------------------------ Radio
@@ -1095,12 +1120,21 @@ class MusicApi(val client: InnerTubeClient) {
                 ?: return null
             val name = h.obj("title").runsText() ?: return null
             val sub = h.obj("subscriptionButton").obj("subscribeButtonRenderer")
-            val subscribers = sub.obj("subscriberCountText").runsText()
+            val subscribers = h.obj("monthlyListenerCount").runsText()
+                ?: sub.obj("subscriberCountText").runsText()
                 ?: sub.obj("shortSubscriberCountText").runsText()
             val subscribed = sub.optBoolean("subscribed", false)
             val channelId = sub.optString("channelId").ifBlank { null }
             val mixId = h.obj("startRadioButton").obj("buttonRenderer").obj("navigationEndpoint")
-                .obj("watchEndpoint").optString("playlistId").ifBlank { null }
+                .let { ep ->
+                    ep.obj("watchEndpoint").optString("playlistId").ifBlank { null }
+                        ?: ep.obj("watchPlaylistEndpoint").optString("playlistId").ifBlank { null }
+                }
+            val shufflePlaylistId = h.obj("playButton").obj("buttonRenderer").obj("navigationEndpoint")
+                .let { ep ->
+                    ep.obj("watchEndpoint").optString("playlistId").ifBlank { null }
+                        ?: ep.obj("watchPlaylistEndpoint").optString("playlistId").ifBlank { null }
+                }
             var description = h.obj("description").runsText()
 
             var topTracks = emptyList<Track>()
@@ -1126,6 +1160,10 @@ class MusicApi(val client: InnerTubeClient) {
                 val carousel = sec.optJSONObject("musicCarouselShelfRenderer") ?: continue
                 val ch = carousel.obj("header").obj("musicCarouselShelfBasicHeaderRenderer")
                 val cTitle = ch.obj("title").runsText().orEmpty()
+                val moreEp = ch.obj("moreContentButton").obj("buttonRenderer")
+                    .obj("navigationEndpoint").obj("browseEndpoint")
+                val moreBrowseId = moreEp.optString("browseId").ifBlank { null }
+                val moreParams = moreEp.optString("params").ifBlank { null }
                 val cards = carousel.optJSONArray("contents").objects()
                     .mapNotNull { parseTwoRow(it.obj("musicTwoRowItemRenderer")) }
                 val albumCards = mutableListOf<Card>()
@@ -1138,7 +1176,14 @@ class MusicApi(val client: InnerTubeClient) {
                     }
                 }
                 if (albumCards.isNotEmpty()) {
-                    releases.add(ReleaseShelf(cTitle, albumCards))
+                    releases.add(
+                        ReleaseShelf(
+                            title = cTitle,
+                            cards = albumCards,
+                            moreBrowseId = moreBrowseId,
+                            moreParams = moreParams,
+                        )
+                    )
                 }
             }
             return ArtistPage(
@@ -1149,6 +1194,7 @@ class MusicApi(val client: InnerTubeClient) {
                 subscribed = subscribed,
                 channelId = channelId,
                 mixId = mixId,
+                shufflePlaylistId = shufflePlaylistId,
                 description = description,
                 topTracks = topTracks,
                 topPlaylistId = topPlaylistId,
@@ -1233,36 +1279,139 @@ class MusicApi(val client: InnerTubeClient) {
             return SearchPage(tracks = tracks, continuation = tok)
         }
 
-        private fun parseSearchLead(v: JSONObject): SearchLead {
+        internal fun parseSearchSuggestions(v: JSONObject): SearchSuggestions {
+            val queries = mutableListOf<String>()
+            val seenQueries = LinkedHashSet<String>()
+            val entities = mutableListOf<Card>()
+            val seenEntities = LinkedHashSet<String>()
+
+            for (sec in v.optJSONArray("contents").objects()) {
+                val items = sec.obj("searchSuggestionsSectionRenderer").optJSONArray("contents").objects()
+                for (item in items) {
+                    item.optJSONObject("searchSuggestionRenderer")?.let { ssr ->
+                        val q = ssr.obj("navigationEndpoint").obj("searchEndpoint").optString("query").ifBlank { null }
+                            ?: ssr.obj("suggestion").runsText()
+                        if (!q.isNullOrBlank() && seenQueries.add(q.lowercase(Locale.ROOT))) {
+                            queries.add(q)
+                        }
+                    }
+                    item.optJSONObject("historySuggestionRenderer")?.let { hsr ->
+                        val q = hsr.obj("navigationEndpoint").obj("searchEndpoint").optString("query").ifBlank { null }
+                            ?: hsr.obj("suggestion").runsText()
+                        if (!q.isNullOrBlank() && seenQueries.add(q.lowercase(Locale.ROOT))) {
+                            queries.add(q)
+                        }
+                    }
+                    item.optJSONObject("musicResponsiveListItemRenderer")?.let { row ->
+                        val card = parseListCard(row) ?: parseListItem(row)?.let { track ->
+                            Card(
+                                title = track.title,
+                                subtitle = track.artistText,
+                                artworkUrl = track.artworkUrl,
+                                target = MediaTarget.Song(track),
+                                round = false,
+                            )
+                        }
+                        if (card != null) {
+                            val key = when (val t = card.target) {
+                                is MediaTarget.Artist -> "ar:${t.id}"
+                                is MediaTarget.Album -> "al:${t.id}"
+                                is MediaTarget.Playlist -> "pl:${t.id}"
+                                is MediaTarget.Song -> "so:${t.track.id}"
+                            }
+                            if (seenEntities.add(key)) entities.add(card)
+                        }
+                    }
+                }
+            }
+            return SearchSuggestions(queries = queries.take(8), entities = entities.take(5))
+        }
+
+        internal fun dedupeTracksByTitle(tracks: List<Track>): List<Track> {
+            val seenIds = LinkedHashSet<String>()
+            val seenKeys = LinkedHashSet<String>()
+            return tracks.filter { t ->
+                if (!seenIds.add(t.id)) return@filter false
+                val normTitle = normalizeTitle(t.title)
+                val firstArtist = t.artists.firstOrNull()?.name?.let { normalizeTitle(it) }.orEmpty()
+                if (normTitle.isBlank()) true else seenKeys.add("$normTitle|$firstArtist")
+            }
+        }
+
+        internal fun parseSearchLead(v: JSONObject): SearchLead {
             val tabs = v.obj("contents").obj("tabbedSearchResultsRenderer").optJSONArray("tabs").objects()
             val tab = tabs.map { it.obj("tabRenderer") }.firstOrNull { it.optBoolean("selected") }
                 ?: tabs.firstOrNull()?.obj("tabRenderer")
                 ?: return SearchLead()
             val sections = tab.obj("content").obj("sectionListRenderer").optJSONArray("contents").objects()
             var top: Card? = null
+            var topShuffleId: String? = null
+            var topMixId: String? = null
             var corrected: String? = null
             val artists = mutableListOf<Card>()
             val albums = mutableListOf<Card>()
             val playlists = mutableListOf<Card>()
+            val seenIds = LinkedHashSet<String>()
+
+            fun addCard(card: Card) {
+                val key = when (val t = card.target) {
+                    is MediaTarget.Artist -> "ar:${t.id}"
+                    is MediaTarget.Album -> "al:${t.id}"
+                    is MediaTarget.Playlist -> "pl:${t.id}"
+                    is MediaTarget.Song -> return
+                }
+                if (!seenIds.add(key)) return
+                when (card.target) {
+                    is MediaTarget.Artist -> artists.add(card)
+                    is MediaTarget.Album -> albums.add(card)
+                    is MediaTarget.Playlist -> playlists.add(card)
+                    is MediaTarget.Song -> Unit
+                }
+            }
+
+            fun collectRows(items: List<JSONObject>) {
+                for (item in items) {
+                    item.optJSONObject("showingResultsForRenderer")?.obj("correctedQuery")?.runsText()?.let { corrected = it }
+                    item.optJSONObject("didYouMeanRenderer")?.obj("correctedQuery")?.runsText()?.let { if (corrected == null) corrected = it }
+                    item.optJSONObject("musicShelfRenderer")?.let { innerShelf ->
+                        collectRows(innerShelf.optJSONArray("contents").objects())
+                    }
+                    val row = item.optJSONObject("musicResponsiveListItemRenderer") ?: continue
+                    val card = parseListCard(row) ?: continue
+                    addCard(card)
+                }
+            }
 
             for (sec in sections) {
                 if (top == null) {
-                    sec.optJSONObject("musicCardShelfRenderer")?.let { top = parseTopCard(it) }
-                }
-                for (item in sec.obj("itemSectionRenderer").optJSONArray("contents").objects()) {
-                    item.optJSONObject("showingResultsForRenderer")?.obj("correctedQuery")?.runsText()?.let { corrected = it }
-                    item.optJSONObject("didYouMeanRenderer")?.obj("correctedQuery")?.runsText()?.let { if (corrected == null) corrected = it }
-                    val row = item.optJSONObject("musicResponsiveListItemRenderer") ?: continue
-                    val card = parseListCard(row) ?: continue
-                    when (card.target) {
-                        is MediaTarget.Artist -> artists.add(card)
-                        is MediaTarget.Album -> albums.add(card)
-                        is MediaTarget.Playlist -> playlists.add(card)
-                        is MediaTarget.Song -> Unit
+                    sec.optJSONObject("musicCardShelfRenderer")?.let { cardShelf ->
+                        top = parseTopCard(cardShelf)
+                        for (btnWrap in cardShelf.optJSONArray("buttons").objects()) {
+                            val br = btnWrap.obj("buttonRenderer")
+                            val ep = br.optJSONObject("command") ?: br.optJSONObject("navigationEndpoint") ?: continue
+                            val pid = ep.obj("watchPlaylistEndpoint").optString("playlistId").ifBlank { null }
+                                ?: ep.obj("watchEndpoint").optString("playlistId").ifBlank { null }
+                                ?: continue
+                            val icon = br.obj("icon").optString("iconType")
+                            when {
+                                icon == "MUSIC_SHUFFLE" || pid.startsWith("RDAO") -> if (topShuffleId == null) topShuffleId = pid
+                                icon == "MIX" || pid.startsWith("RDEM") -> if (topMixId == null) topMixId = pid
+                            }
+                        }
                     }
                 }
+                sec.optJSONObject("itemSectionRenderer")?.let { collectRows(it.optJSONArray("contents").objects()) }
+                sec.optJSONObject("musicShelfRenderer")?.let { collectRows(it.optJSONArray("contents").objects()) }
             }
-            return SearchLead(top = top, correctedQuery = corrected, artists = artists, albums = albums, playlists = playlists)
+            return SearchLead(
+                top = top,
+                topArtistShuffleId = topShuffleId,
+                topArtistMixId = topMixId,
+                correctedQuery = corrected,
+                artists = artists,
+                albums = albums,
+                playlists = playlists,
+            )
         }
 
         private fun parseTopCard(r: JSONObject): Card? {
