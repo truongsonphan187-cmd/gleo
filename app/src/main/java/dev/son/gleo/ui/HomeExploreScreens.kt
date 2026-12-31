@@ -96,9 +96,7 @@ fun HomeScreen(
         }
 
         if (vm.homeLoading && page == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            HomeSkeleton(modifier = Modifier.weight(1f))
             return
         }
 
@@ -206,17 +204,17 @@ fun HomeScreen(
 
             if (page?.continuation != null) {
                 item(key = "home_paging_footer", contentType = "paging_footer") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (vm.homeLoadMoreError) {
+                    if (vm.homeLoadMoreError) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             OutlinedButton(onClick = { vm.loadMoreHome() }) {
                                 Text(stringResource(R.string.retry))
                             }
-                        } else {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                         }
+                    } else {
+                        PagingShelfSkeleton()
                     }
                 }
             }
@@ -253,9 +251,7 @@ fun ExploreScreen(
         )
 
         if (vm.exploreLoading && vm.newReleases.isEmpty() && vm.charts == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            ExploreSkeleton(modifier = Modifier.weight(1f))
             return
         }
 

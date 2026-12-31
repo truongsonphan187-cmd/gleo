@@ -136,8 +136,14 @@ fun DetailScreen(
         )
 
         if (route !is DetailRoute.Downloads && vm.detailLoading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+            when (route) {
+                is DetailRoute.Artist -> ArtistDetailSkeleton(modifier = Modifier.weight(1f))
+                is DetailRoute.Album, is DetailRoute.Playlist, is DetailRoute.LikedSongs ->
+                    CollectionDetailSkeleton(modifier = Modifier.weight(1f))
+                is DetailRoute.ArtistReleases -> GridReleasesSkeleton(modifier = Modifier.weight(1f))
+                is DetailRoute.History -> SongListSkeleton(rows = 9, modifier = Modifier.weight(1f))
+                is DetailRoute.MoodCategory -> HomeSkeleton(modifier = Modifier.weight(1f))
+                is DetailRoute.Downloads, is DetailRoute.Settings -> Unit
             }
             return
         }
@@ -660,17 +666,17 @@ fun DetailScreen(
 
                     if (page.continuation != null) {
                         item(key = "detail_paging_footer", contentType = "paging_footer") {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (vm.detailLoadMoreError) {
+                            if (vm.detailLoadMoreError) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     OutlinedButton(onClick = { vm.loadMoreDetailCollection() }) {
                                         Text(stringResource(R.string.retry))
                                     }
-                                } else {
-                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                                 }
+                            } else {
+                                SongListSkeleton(rows = 2)
                             }
                         }
                     }

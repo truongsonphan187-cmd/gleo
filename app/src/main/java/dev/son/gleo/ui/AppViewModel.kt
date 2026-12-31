@@ -727,14 +727,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun editCurrentPlaylist(title: String, description: String, onFailed: () -> Unit) {
         val col = detailCollection ?: return
         if (!col.owned) return
+        val before = col
+        // Optimistic UI update immediately, cleanly rolling back if server edit fails.
+        detailCollection = col.copy(title = title.trim(), description = description.ifBlank { null })
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching { api.editPlaylist(col.id, title, description) }
             }
             res.onSuccess {
-                detailCollection = col.copy(title = title.trim(), description = description.ifBlank { null })
                 loadLibrary(force = true)
-            }.onFailure { onFailed() }
+            }.onFailure {
+                if (detailCollection?.id == before.id) detailCollection = before
+                onFailed()
+            }
         }
     }
 

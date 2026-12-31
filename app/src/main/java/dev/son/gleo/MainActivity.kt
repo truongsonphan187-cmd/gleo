@@ -206,12 +206,12 @@ class MainActivity : ComponentActivity() {
 
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     if (player == null) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            if (controllerFailed) {
+                        if (controllerFailed) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(stringResource(R.string.action_failed))
-                            } else {
-                                CircularProgressIndicator()
                             }
+                        } else {
+                            HomeSkeleton(modifier = Modifier.safeDrawingPadding().padding(top = 56.dp))
                         }
                     } else {
                         MainShell(

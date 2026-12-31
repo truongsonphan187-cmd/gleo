@@ -298,9 +298,7 @@ fun KaraokeLyricsPanel(
 
         when {
             loading -> {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+                LyricsSkeleton(modifier = Modifier.weight(1f).fillMaxWidth())
             }
             lines.isEmpty() -> {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

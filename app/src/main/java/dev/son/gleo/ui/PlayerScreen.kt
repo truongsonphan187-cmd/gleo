@@ -38,8 +38,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -55,7 +57,9 @@ import dev.son.gleo.model.Track
 import dev.son.gleo.playback.AudioPipelineInfo
 import dev.son.gleo.playback.SleepTimerMode
 import dev.son.gleo.playback.SleepTimerState
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -252,6 +256,7 @@ private fun LikeHeartButton(
     onClick: () -> Unit,
 ) {
     val popScale = remember { Animatable(1f) }
+    val ringProgress = remember { Animatable(1f) }
     var initialized by remember { mutableStateOf(false) }
     LaunchedEffect(isLiked) {
         if (!initialized) {
@@ -259,16 +264,39 @@ private fun LikeHeartButton(
             return@LaunchedEffect
         }
         if (isLiked) {
-            popScale.snapTo(0.84f)
-            popScale.animateTo(1.24f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
-            popScale.animateTo(1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow))
+            popScale.snapTo(0.82f)
+            ringProgress.snapTo(0f)
+            coroutineScope {
+                launch {
+                    popScale.animateTo(1.26f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+                    popScale.animateTo(1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow))
+                }
+                launch {
+                    ringProgress.animateTo(1f, tween(durationMillis = 360))
+                }
+            }
         }
     }
-    IconButton(onClick = onClick) {
+    val pulseColor = MaterialTheme.colorScheme.primary
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.drawBehind {
+            val p = ringProgress.value
+            if (p in 0.01f..0.99f) {
+                val radius = size.minDimension * (0.28f + 0.34f * p)
+                val alpha = (1f - p) * 0.52f
+                drawCircle(
+                    color = pulseColor.copy(alpha = alpha),
+                    radius = radius,
+                    style = Stroke(width = (2.4f * (1f - p) + 0.8f).dp.toPx()),
+                )
+            }
+        },
+    ) {
         Icon(
             imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             contentDescription = stringResource(if (isLiked) R.string.unlike else R.string.like),
-            tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (isLiked) pulseColor else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.graphicsLayer {
                 scaleX = popScale.value
                 scaleY = popScale.value

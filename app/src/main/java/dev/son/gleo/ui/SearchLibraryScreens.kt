@@ -112,8 +112,9 @@ fun SearchScreen(
             Spacer(Modifier.height(6.dp))
         }
 
-        if (vm.searchLoading) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        if (vm.searchLoading && !showSuggestionsPanel) {
+            SearchSkeleton(tab = vm.searchTab, modifier = Modifier.weight(1f))
+            return
         }
 
         if (showSuggestionsPanel) {
@@ -476,14 +477,14 @@ fun SearchScreen(
                     }
                     if (vm.searchSongsContinuation != null) {
                         item(key = "search_paging_footer", contentType = "paging_footer") {
-                            Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
-                                if (vm.searchLoadMoreError) {
+                            if (vm.searchLoadMoreError) {
+                                Box(Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
                                     OutlinedButton(onClick = { vm.loadMoreSearchSongs() }) {
                                         Text(stringResource(R.string.retry))
                                     }
-                                } else {
-                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                                 }
+                            } else {
+                                SongListSkeleton(rows = 2)
                             }
                         }
                     }
@@ -683,7 +684,9 @@ fun LibraryScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            if (vm.libraryLoading) {
+            if (vm.libraryLoading && vm.savedPlaylists.isEmpty() && vm.savedAlbums.isEmpty()) {
+                item(key = "lib_skeleton") { LibrarySkeleton() }
+            } else if (vm.libraryLoading) {
                 item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             }
 
