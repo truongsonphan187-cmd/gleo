@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.son.gleo.R
 import dev.son.gleo.model.*
 
@@ -44,19 +45,18 @@ fun HomeScreen(
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.gleo_logo),
+                        painter = painterResource(R.drawable.gleo_mark_header),
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(28.dp),
                     )
                     Text(
                         text = stringResource(R.string.app_name),
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
                     )
                 }
             },

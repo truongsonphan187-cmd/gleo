@@ -2,7 +2,6 @@
 package dev.son.gleo.ui
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -81,11 +80,11 @@ fun ArtworkBox(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Image(
-                painter = painterResource(R.drawable.gleo_logo),
+            Icon(
+                painter = painterResource(R.drawable.gleo_placeholder_mark),
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
+                modifier = Modifier.fillMaxSize(0.42f),
             )
         }
     }

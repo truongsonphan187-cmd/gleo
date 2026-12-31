@@ -491,12 +491,10 @@ private fun MainShell(
             onDismissRequest = { vm.settings.update { it.copy(onboardingSeen = true) } },
             icon = {
                 Image(
-                    painter = painterResource(R.drawable.gleo_logo),
+                    painter = painterResource(R.drawable.gleo_mark),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(14.dp)),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(60.dp),
                 )
             },
             title = { Text(stringResource(R.string.welcome_title)) },

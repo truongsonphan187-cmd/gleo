@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.son.gleo.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -389,8 +391,12 @@ fun SettingsScreen(
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(9.dp)),
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .border(
+                                            BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                            RoundedCornerShape(11.dp),
+                                        ),
                                 )
                                 Text(
                                     "Gleo ${BuildConfig.VERSION_NAME}",

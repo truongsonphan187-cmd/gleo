@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- Subtle dimensional obsidian radial surface matching One UI 7/8 & Instagram tile depth -->
+    <gradient
+        android:type="radial"
+        android:centerX="0.5"
+        android:centerY="0.46"
+        android:gradientRadius="52%p"
+        android:startColor="#1C1E26"
+        android:centerColor="#101116"
+        android:endColor="#090A0D" />
+</shape>
