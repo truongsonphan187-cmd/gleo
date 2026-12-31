@@ -9,10 +9,18 @@ import androidx.media3.common.MimeTypes
 import dev.son.gleo.model.Link
 import dev.son.gleo.model.Track
 
-enum class QueueMode { RADIO, LIST }
+enum class QueueMode {
+    /** Single-track Auto Radio (tapped a random song / Start Radio). Shuffle & Smart Shuffle disabled. */
+    RADIO,
+    /** Curated Mix or Artist Radio (multi-track + infinite mix continuation). Shuffle allowed, Smart Shuffle off. */
+    MIX,
+    /** Fixed collection (Artist catalog, Album, Playlist, Downloads, Charts). Both Shuffle & Smart Shuffle allowed. */
+    LIST,
+}
 
 object MediaItems {
     const val SCHEME = "gleo"
+    private const val EXTRA_QUEUE_MODE = "queueMode"
     private const val EXTRA_AUTO_RADIO = "autoRadio"
     private const val EXTRA_MIX_ID = "mixId"
     private const val EXTRA_ARTWORK = "artworkUrl"
@@ -33,7 +41,8 @@ object MediaItems {
         hlsUri: String? = null,
     ): MediaItem {
         val extras = Bundle().apply {
-            putBoolean(EXTRA_AUTO_RADIO, mode == QueueMode.RADIO)
+            putString(EXTRA_QUEUE_MODE, mode.name)
+            putBoolean(EXTRA_AUTO_RADIO, mode == QueueMode.RADIO || mode == QueueMode.MIX)
             mixId?.let { putString(EXTRA_MIX_ID, it) }
             putString(EXTRA_ARTWORK, track.artworkUrl)
             putBoolean(EXTRA_IS_MV, track.isMusicVideo)
@@ -96,9 +105,13 @@ object MediaItems {
         )
     }
 
-    fun queueMode(item: MediaItem?): QueueMode =
-        if (item?.requestMetadata?.extras?.getBoolean(EXTRA_AUTO_RADIO, false) == true) QueueMode.RADIO
-        else QueueMode.LIST
+    fun queueMode(item: MediaItem?): QueueMode {
+        val extras = item?.requestMetadata?.extras ?: return QueueMode.LIST
+        extras.getString(EXTRA_QUEUE_MODE)?.let { raw ->
+            runCatching { return QueueMode.valueOf(raw) }
+        }
+        return if (extras.getBoolean(EXTRA_AUTO_RADIO, false)) QueueMode.RADIO else QueueMode.LIST
+    }
 
     fun mixId(item: MediaItem?): String? =
         item?.requestMetadata?.extras?.getString(EXTRA_MIX_ID)?.ifBlank { null }

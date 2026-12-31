@@ -134,10 +134,11 @@ class MusicParserAndQueueTest {
             val tracks = listOf(
                 Track("abcdefghijk", "Bài 1", listOf(Link("Vũ.", "UC1")), Link("Album A", "MPREb_1"), 210, "https://img/1.jpg"),
                 Track("1234567890a", "Bài 2", listOf(Link("MIN")), null, 195, "https://img/2.jpg"),
+                Track("0987654321b", "Bài 3", listOf(Link("Wren Evans")), null, 180, "https://img/3.jpg"),
             )
             val saved = PersistedQueue(
                 tracks = tracks,
-                modes = listOf(QueueMode.RADIO, QueueMode.LIST),
+                modes = listOf(QueueMode.RADIO, QueueMode.MIX, QueueMode.LIST),
                 index = 1,
                 positionMs = 42_500L,
                 shuffle = true,

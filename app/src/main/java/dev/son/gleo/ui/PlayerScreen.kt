@@ -477,13 +477,13 @@ fun NowPlayingScreen(
     hasError: Boolean,
     hasPrev: Boolean,
     hasNext: Boolean,
+    canShuffle: Boolean,
     shuffleEnabled: Boolean,
     smartShuffleEnabled: Boolean,
     repeatMode: Int,
     sleepTimer: SleepTimerState,
     signedIn: Boolean,
     isLiked: Boolean,
-    isAutoRadio: Boolean,
     audioInfo: AudioPipelineInfo = AudioPipelineInfo(),
     onToggleHfrx: () -> Unit = {},
     onCollapse: () -> Unit,
@@ -645,57 +645,66 @@ fun NowPlayingScreen(
                         Icon(Icons.Default.KeyboardArrowDown, contentDescription = stringResource(R.string.collapse_player))
                     }
                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = if (showLyrics) track.title else stringResource(R.string.now_playing),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val badge = when {
-                            sleepTimer.mode == SleepTimerMode.MINUTES -> formatMillis(sleepTimer.remainingMs)
-                            sleepTimer.mode == SleepTimerMode.END_OF_TRACK -> stringResource(R.string.sleep_timer_end_track)
-                            smartShuffleEnabled -> stringResource(R.string.smart_shuffle)
-                            isAutoRadio -> stringResource(R.string.radio_badge)
-                            else -> null
-                        }
-                        if (badge != null) {
+                        if (showLyrics) {
                             Text(
-                                text = badge,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                text = track.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        }
-                        // Live audio pipeline pill — tap to A/B toggle Default <-> Gleo HFR-X in real time
-                        val speakerLabel = stringResource(R.string.audio_route_speaker)
-                        Surface(
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable {
-                                    haptics.tick()
-                                    onToggleHfrx()
-                                },
-                            color = when {
-                                audioInfo.hfrxActive -> MaterialTheme.colorScheme.primaryContainer
-                                audioInfo.hfrxEnabled -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                                else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                        ) {
-                            Text(
-                                text = audioInfo.badgeText(speakerLabel = speakerLabel),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (audioInfo.hfrxActive) FontWeight.SemiBold else FontWeight.Normal,
+                            if (track.artistText.isNotBlank()) {
+                                Text(
+                                    text = track.artistText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            // Single clean audio pipeline pill — tap to A/B toggle Default <-> Gleo HFR-X
+                            val speakerLabel = stringResource(R.string.audio_route_speaker)
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        haptics.tick()
+                                        onToggleHfrx()
+                                    },
                                 color = when {
-                                    audioInfo.hfrxActive -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    audioInfo.hfrxEnabled -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    audioInfo.hfrxActive -> MaterialTheme.colorScheme.primaryContainer
+                                    audioInfo.hfrxEnabled -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                                    else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
                                 },
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
+                                Text(
+                                    text = audioInfo.badgeText(speakerLabel = speakerLabel),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (audioInfo.hfrxActive) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = when {
+                                        audioInfo.hfrxActive -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        audioInfo.hfrxEnabled -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                            if (sleepTimer.active) {
+                                Text(
+                                    text = if (sleepTimer.mode == SleepTimerMode.MINUTES) {
+                                        formatMillis(sleepTimer.remainingMs)
+                                    } else {
+                                        stringResource(R.string.sleep_timer_end_track)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
                         }
                     }
                     IconButton(onClick = { sleepSheetOpen = true }) {
@@ -704,9 +713,6 @@ fun NowPlayingScreen(
                             contentDescription = stringResource(R.string.sleep_timer),
                             tint = if (sleepTimer.active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    IconButton(onClick = onOpenQueue) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.queue))
                     }
                 }
             }
@@ -740,6 +746,7 @@ fun NowPlayingScreen(
                             onPrev = triggerPrev,
                             onNext = triggerNext,
                             onCloseLyrics = { showLyrics = false },
+                            onOpenQueue = onOpenQueue,
                         )
                         Spacer(Modifier.height(8.dp))
                     }
@@ -772,8 +779,8 @@ fun NowPlayingScreen(
                                         playing = playing,
                                         loading = loading,
                                         hasError = hasError,
-                                        hasPrev = hasPrev,
                                         hasNext = hasNext,
+                                        canShuffle = canShuffle,
                                         shuffleEnabled = shuffleEnabled,
                                         smartShuffleEnabled = smartShuffleEnabled,
                                         repeatMode = repeatMode,
@@ -820,8 +827,8 @@ fun NowPlayingScreen(
                                     playing = playing,
                                     loading = loading,
                                     hasError = hasError,
-                                    hasPrev = hasPrev,
                                     hasNext = hasNext,
+                                    canShuffle = canShuffle,
                                     shuffleEnabled = shuffleEnabled,
                                     smartShuffleEnabled = smartShuffleEnabled,
                                     repeatMode = repeatMode,
@@ -860,6 +867,7 @@ private fun CompactLyricsControls(
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onCloseLyrics: () -> Unit,
+    onOpenQueue: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -882,7 +890,9 @@ private fun CompactLyricsControls(
         IconButton(onClick = onNext, enabled = hasNext) {
             Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next_track), modifier = Modifier.size(30.dp))
         }
-        Spacer(Modifier.size(48.dp))
+        IconButton(onClick = onOpenQueue) {
+            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = stringResource(R.string.queue))
+        }
     }
 }
 
@@ -893,8 +903,8 @@ private fun PlayerControlsBlock(
     playing: Boolean,
     loading: Boolean,
     hasError: Boolean,
-    hasPrev: Boolean,
     hasNext: Boolean,
+    canShuffle: Boolean,
     shuffleEnabled: Boolean,
     smartShuffleEnabled: Boolean,
     repeatMode: Int,
@@ -981,14 +991,21 @@ private fun PlayerControlsBlock(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = {
-            haptics.tick()
-            onCycleShuffle()
-        }) {
+        IconButton(
+            enabled = canShuffle,
+            onClick = {
+                haptics.tick()
+                onCycleShuffle()
+            },
+        ) {
             Icon(
                 imageVector = if (smartShuffleEnabled) Icons.Default.AutoAwesome else Icons.Default.Shuffle,
                 contentDescription = stringResource(if (smartShuffleEnabled) R.string.smart_shuffle else R.string.shuffle),
-                tint = if (shuffleEnabled || smartShuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = when {
+                    !canShuffle -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
+                    shuffleEnabled || smartShuffleEnabled -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
         }
         // Always enabled so tapping Previous on track #1 cleanly restarts from 0:00

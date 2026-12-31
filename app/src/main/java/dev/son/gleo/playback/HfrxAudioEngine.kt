@@ -102,7 +102,7 @@ data class AudioPipelineInfo(
         val depth = if (floatOutput) "32-bit" else "16-bit"
         return when {
             hfrxActive -> "HFR-X · $depth · $khz"
-            hfrxEnabled && !outputRoute.allowHfrx -> "HFR-X ($speakerLabel) · $depth · $khz"
+            hfrxEnabled && !outputRoute.allowHfrx -> "HFR-X · $speakerLabel"
             else -> "$depth · $khz"
         }
     }

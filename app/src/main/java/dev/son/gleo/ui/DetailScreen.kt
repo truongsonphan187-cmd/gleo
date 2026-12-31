@@ -587,9 +587,11 @@ fun DetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                // Only RD... Mix playlists stay in MIX mode; Albums and normal Playlists play cleanly as LIST.
+                                val collectionMixId = if (!page.isAlbum && page.id.startsWith("RD")) page.mixId ?: page.id else null
                                 Button(
                                     enabled = page.tracks.isNotEmpty(),
-                                    onClick = { onPlayList(page.tracks, 0, false, page.mixId) },
+                                    onClick = { onPlayList(page.tracks, 0, false, collectionMixId) },
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
@@ -597,7 +599,7 @@ fun DetailScreen(
                                 }
                                 FilledTonalButton(
                                     enabled = page.tracks.isNotEmpty(),
-                                    onClick = { onPlayList(page.tracks, 0, true, page.mixId) },
+                                    onClick = { onPlayList(page.tracks, 0, true, collectionMixId) },
                                 ) {
                                     Icon(Icons.Default.Shuffle, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
@@ -643,11 +645,12 @@ fun DetailScreen(
                         contentType = { "song_row" },
                     ) { index ->
                         val track = page.tracks[index]
+                        val collectionMixId = if (!page.isAlbum && page.id.startsWith("RD")) page.mixId ?: page.id else null
                         SongRow(
                             track = track,
                             active = track.id == currentTrackId,
                             downloaded = offlineState.isDownloaded(track.id),
-                            onClick = { onPlayList(page.tracks, index, false, page.mixId) },
+                            onClick = { onPlayList(page.tracks, index, false, collectionMixId) },
                             onMoreClick = { onMoreTrack(track, page.owned) },
                             trailing = if (reordering && page.owned) {
                                 {

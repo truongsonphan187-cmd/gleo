@@ -325,7 +325,8 @@ class PlaybackService : MediaSessionService() {
             MediaItems.fromTrack(track, saved.modes.getOrElse(i) { QueueMode.RADIO })
         }
         val idx = saved.index.coerceIn(0, items.lastIndex)
-        player.shuffleModeEnabled = saved.shuffle
+        val restoredMode = saved.modes.getOrElse(idx) { QueueMode.RADIO }
+        player.shuffleModeEnabled = saved.shuffle && restoredMode != QueueMode.RADIO && items.size > 1
         player.repeatMode = saved.repeatMode
         player.setMediaItems(items, idx, saved.positionMs)
         player.playWhenReady = false

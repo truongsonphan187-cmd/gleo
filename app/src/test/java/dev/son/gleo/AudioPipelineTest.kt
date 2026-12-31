@@ -435,7 +435,7 @@ class AudioPipelineTest {
             outputRoute = AudioOutputRoute.SPEAKER,
         )
         assertFalse(speakerInfo.hfrxActive)
-        assertEquals("HFR-X (Loa ngoài) · 32-bit · 48 kHz", speakerInfo.badgeText("Loa ngoài"))
+        assertEquals("HFR-X · Loa ngoài", speakerInfo.badgeText("Loa ngoài"))
         assertEquals("HFR-X · 32-bit · 48 kHz", speakerInfo.copy(outputRoute = AudioOutputRoute.BLUETOOTH).badgeText())
     }
 

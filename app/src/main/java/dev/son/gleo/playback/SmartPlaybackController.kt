@@ -130,8 +130,8 @@ class SmartPlaybackController(
 
     fun setSmartShuffleEnabled(enabled: Boolean) {
         smartShuffleJob?.cancel()
-        _smartShuffle.value = enabled
         if (!enabled) {
+            _smartShuffle.value = false
             // Remove injected Smart Shuffle tracks that haven't played yet.
             val curIdx = player.currentMediaItemIndex
             for (i in player.mediaItemCount - 1 downTo 0) {
@@ -142,6 +142,12 @@ class SmartPlaybackController(
             smartInjectedIds.clear()
             return
         }
+        // Smart Shuffle only makes sense on fixed collections (Artist / Album / Playlist), never on Radio/Mix.
+        if (MediaItems.queueMode(player.currentMediaItem) != QueueMode.LIST || player.mediaItemCount <= 1) {
+            _smartShuffle.value = false
+            return
+        }
+        _smartShuffle.value = true
         player.shuffleModeEnabled = true
         val seed = player.currentMediaItem?.mediaId ?: return
         smartShuffleJob = scope.launch {
@@ -167,6 +173,13 @@ class SmartPlaybackController(
         ) {
             player.pause()
             _sleepTimer.value = SleepTimerState()
+        }
+        val mode = MediaItems.queueMode(mediaItem)
+        if (_smartShuffle.value && mode != QueueMode.LIST) {
+            setSmartShuffleEnabled(false)
+        }
+        if (mode == QueueMode.RADIO && player.shuffleModeEnabled) {
+            player.shuffleModeEnabled = false
         }
 
         activeSegments = emptyList()

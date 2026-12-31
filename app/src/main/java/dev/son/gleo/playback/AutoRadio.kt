@@ -42,7 +42,8 @@ class AutoRadio(
         hlsJob?.cancel()
         if (player.playerError == null) onRecoveringChanged?.invoke(false)
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) skipped = 0
-        if (MediaItems.queueMode(mediaItem) != QueueMode.RADIO) return
+        val mode = MediaItems.queueMode(mediaItem)
+        if (mode != QueueMode.RADIO && mode != QueueMode.MIX) return
         if (player.mediaItemCount - player.currentMediaItemIndex > 3) return
         val seed = mediaItem?.mediaId ?: return
         val mixId = MediaItems.mixId(mediaItem)
@@ -54,14 +55,15 @@ class AutoRadio(
                 } ?: return@launch
                 loadRadio(seed, mixId) ?: return@launch
             }
+            val currentMode = MediaItems.queueMode(player.currentMediaItem)
             if (player.currentMediaItem?.mediaId != seed ||
-                MediaItems.queueMode(player.currentMediaItem) != QueueMode.RADIO
+                (currentMode != QueueMode.RADIO && currentMode != QueueMode.MIX)
             ) return@launch
             val count = player.mediaItemCount
             if (count - player.currentMediaItemIndex > 3) return@launch
             val already = List(count) { player.getMediaItemAt(it).mediaId }.toMutableSet()
             val toAdd = songs.filter { already.add(it.id) }.take(40)
-                .map { MediaItems.fromTrack(it, QueueMode.RADIO) }
+                .map { MediaItems.fromTrack(it, currentMode, mixId) }
             if (toAdd.isEmpty()) return@launch
             val reachedEnd = player.playbackState == Player.STATE_ENDED &&
                 player.currentMediaItemIndex == count - 1 && player.playWhenReady
@@ -163,7 +165,8 @@ class AutoRadio(
     }
 
     private fun maybeSkipRadio(error: PlaybackException, failedIdx: Int) {
-        if (MediaItems.queueMode(player.currentMediaItem) != QueueMode.RADIO) return
+        val mode = MediaItems.queueMode(player.currentMediaItem)
+        if (mode != QueueMode.RADIO && mode != QueueMode.MIX) return
         if (!player.playWhenReady || !player.hasNextMediaItem() || skipped >= 2) return
         skipped++
         scope.launch {
