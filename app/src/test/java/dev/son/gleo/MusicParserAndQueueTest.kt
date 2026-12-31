@@ -11,6 +11,9 @@ import dev.son.gleo.playback.PersistedQueue
 import dev.son.gleo.playback.QueueMode
 import dev.son.gleo.playback.QueuePersistence
 import dev.son.gleo.storage.SearchHistoryStore
+import dev.son.gleo.ui.QueueEntry
+import dev.son.gleo.ui.moveEntry
+import dev.son.gleo.ui.reconcileQueueEntries
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -179,6 +182,34 @@ class MusicParserAndQueueTest {
         )
         val deduped = MusicApi.dedupeTracksByTitle(tracks)
         assertEquals(listOf("7CTJcHjkq0E", "oRdxUFDoQe0", "h_D3VFfhvs4"), deduped.map { it.id })
+    }
+
+    @Test
+    fun queueReorderMoveAndReconcilePreservesStableRowUids() {
+        val t1 = Track("id_a", "Billie Jean", listOf(Link("Michael Jackson")))
+        val t2 = Track("id_b", "Beat It", listOf(Link("Michael Jackson")))
+        val t3 = Track("id_c", "Thriller", listOf(Link("Michael Jackson")))
+        val t4 = Track("id_a", "Billie Jean", listOf(Link("Michael Jackson"))) // duplicate track id
+        var uid = 1L
+        val initial = reconcileQueueEntries(emptyList(), listOf(t1, t2, t3, t4)) { uid++ }
+        assertEquals(listOf(1L, 2L, 3L, 4L), initial.map { it.uid })
+
+        val mutable = initial.toMutableList()
+        mutable.moveEntry(2, 0) // Thriller moved to top
+        assertEquals(listOf("id_c", "id_a", "id_b", "id_a"), mutable.map { it.track.id })
+        assertEquals(listOf(3L, 1L, 2L, 4L), mutable.map { it.uid })
+
+        mutable.moveEntry(0, 3) // Thriller moved to bottom
+        assertEquals(listOf("id_a", "id_b", "id_a", "id_c"), mutable.map { it.track.id })
+        assertEquals(listOf(1L, 2L, 4L, 3L), mutable.map { it.uid })
+
+        // Reconciling after player commits the new order preserves every surviving UID with zero flicker
+        val afterCommit = reconcileQueueEntries(mutable, listOf(t1, t2, t4, t3)) { uid++ }
+        assertEquals(listOf(1L, 2L, 4L, 3L), afterCommit.map { it.uid })
+
+        // Removing id_b preserves UIDs of all remaining tracks
+        val afterRemove = reconcileQueueEntries(afterCommit, listOf(t1, t4, t3)) { uid++ }
+        assertEquals(listOf(1L, 4L, 3L), afterRemove.map { it.uid })
     }
 
     @Test

@@ -112,6 +112,10 @@
     <string name="now_playing">Now playing</string>
     <string name="queue">Queue</string>
     <string name="queue_empty">Queue is empty. Pick a song to start listening.</string>
+    <string name="queue_gestures_hint">Drag ≡ to reorder · Swipe left to remove</string>
+    <string name="queue_drag_handle">Drag to reorder</string>
+    <string name="queue_removed_track">Removed %1$s</string>
+    <string name="undo">Undo</string>
     <string name="clear_queue">Clear</string>
     <string name="playback_error">Could not play this track. Tap Retry or skip to the next song.</string>
     <string name="collapse_player">Collapse player</string>

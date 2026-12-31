@@ -112,6 +112,10 @@
     <string name="now_playing">Đang phát</string>
     <string name="queue">Hàng đợi</string>
     <string name="queue_empty">Hàng đợi đang trống. Chọn một bài để bắt đầu nghe.</string>
+    <string name="queue_gestures_hint">Kéo ≡ để đổi thứ tự · Vuốt trái để xóa</string>
+    <string name="queue_drag_handle">Kéo để sắp xếp lại</string>
+    <string name="queue_removed_track">Đã xóa %1$s</string>
+    <string name="undo">Hoàn tác</string>
     <string name="clear_queue">Xóa hết</string>
     <string name="playback_error">Không phát được bài này. Bấm Thử lại hoặc chuyển bài tiếp theo.</string>
     <string name="collapse_player">Thu nhỏ trình phát</string>

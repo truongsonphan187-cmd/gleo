@@ -669,6 +669,11 @@ private fun MainShell(
             },
             onMove = { from, to -> player.moveMediaItem(from, to) },
             onRemove = { idx -> player.removeMediaItem(idx) },
+            onRestoreAt = { idx, track ->
+                val cur = player.currentMediaItem
+                val item = buildItem(track, MediaItems.queueMode(cur), MediaItems.mixId(cur))
+                player.addMediaItem(idx.coerceIn(0, player.mediaItemCount), item)
+            },
             onClear = {
                 player.stop()
                 player.clearMediaItems()
