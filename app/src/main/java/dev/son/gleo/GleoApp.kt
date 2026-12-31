@@ -35,9 +35,6 @@ object PlaybackBridge {
     private val _sleepTimer = MutableStateFlow(SleepTimerState())
     val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
 
-    private val _smartShuffle = MutableStateFlow(false)
-    val smartShuffle: StateFlow<Boolean> = _smartShuffle.asStateFlow()
-
     private val _recovering = MutableStateFlow(false)
     val recovering: StateFlow<Boolean> = _recovering.asStateFlow()
 
@@ -46,10 +43,6 @@ object PlaybackBridge {
 
     fun updateSleepTimer(state: SleepTimerState) {
         _sleepTimer.value = state
-    }
-
-    fun updateSmartShuffle(enabled: Boolean) {
-        _smartShuffle.value = enabled
     }
 
     fun setRecovering(active: Boolean) {

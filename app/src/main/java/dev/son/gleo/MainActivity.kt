@@ -211,7 +211,10 @@ class MainActivity : ComponentActivity() {
                                 Text(stringResource(R.string.action_failed))
                             }
                         } else {
-                            HomeSkeleton(modifier = Modifier.safeDrawingPadding().padding(top = 56.dp))
+                            HomeSkeleton(
+                                signedIn = session != null,
+                                modifier = Modifier.safeDrawingPadding().padding(top = 64.dp),
+                            )
                         }
                     } else {
                         MainShell(
@@ -272,7 +275,6 @@ private fun MainShell(
     val settingsState by vm.settings.state.collectAsState()
     val offlineState by vm.offline.state.collectAsState()
     val sleepTimer by PlaybackBridge.sleepTimer.collectAsState()
-    val smartShuffleOn by PlaybackBridge.smartShuffle.collectAsState()
     val audioInfo by PlaybackBridge.audioInfo.collectAsState()
     val signedIn = session != null
     var cacheBytesTick by remember { mutableIntStateOf(0) }
@@ -368,7 +370,6 @@ private fun MainShell(
     fun playSingleWithRadio(track: Track) {
         onFirstPlay()
         playStartJob?.cancel()
-        PlaybackBridge.smartController?.setSmartShuffleEnabled(false)
         player.shuffleModeEnabled = false
         val cachedHls = if (needsProactiveHls(track.id)) vm.streams.cachedHls(track.id) else null
         if (!needsProactiveHls(track.id) || cachedHls != null) {
@@ -401,7 +402,6 @@ private fun MainShell(
         if (tracks.isEmpty()) return
         onFirstPlay()
         playStartJob?.cancel()
-        PlaybackBridge.smartController?.setSmartShuffleEnabled(false)
         val mode = if (mixId != null) QueueMode.MIX else QueueMode.LIST
         // Shuffle the actual queue order upfront so QueueSheet matches real upcoming playback order 1:1.
         val ordered = if (shuffle) tracks.shuffled() else tracks
@@ -880,7 +880,6 @@ private fun MainShell(
         ) {
             currentTrack?.let { activeTrack ->
                 val canShuffle = queueMode != QueueMode.RADIO && queueTracks.size > 1
-                val canSmartShuffle = queueMode == QueueMode.LIST && queueTracks.size > 1
                 NowPlayingScreen(
                     player = player,
                     track = activeTrack,
@@ -895,7 +894,6 @@ private fun MainShell(
                     hasNext = hasNextItem,
                     canShuffle = canShuffle,
                     shuffleEnabled = canShuffle && shuffleOn,
-                    smartShuffleEnabled = canSmartShuffle && smartShuffleOn,
                     repeatMode = repeatMode,
                     sleepTimer = sleepTimer,
                     signedIn = signedIn,
@@ -916,21 +914,9 @@ private fun MainShell(
                     onPrev = { moveTrack(false) },
                     onSwipePrev = { moveTrack(next = false, forcePreviousItem = true) },
                     onNext = { moveTrack(true) },
-                    onCycleShuffle = {
+                    onToggleShuffle = {
                         if (!canShuffle) return@NowPlayingScreen
-                        val ctrl = PlaybackBridge.smartController
-                        when {
-                            !shuffleOn && !smartShuffleOn -> {
-                                player.shuffleModeEnabled = true
-                            }
-                            shuffleOn && !smartShuffleOn && canSmartShuffle -> {
-                                ctrl?.setSmartShuffleEnabled(true)
-                            }
-                            else -> {
-                                ctrl?.setSmartShuffleEnabled(false)
-                                player.shuffleModeEnabled = false
-                            }
-                        }
+                        player.shuffleModeEnabled = !player.shuffleModeEnabled
                     },
                     onCycleRepeat = {
                         player.repeatMode = when (player.repeatMode) {

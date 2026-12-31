@@ -10,11 +10,11 @@ import dev.son.gleo.model.Link
 import dev.son.gleo.model.Track
 
 enum class QueueMode {
-    /** Single-track Auto Radio (tapped a random song / Start Radio). Shuffle & Smart Shuffle disabled. */
+    /** Single-track Auto Radio (tapped a random song / Start Radio). Shuffle disabled. */
     RADIO,
-    /** Curated Mix or Artist Radio (multi-track + infinite mix continuation). Shuffle allowed, Smart Shuffle off. */
+    /** Curated Mix or Artist Radio (multi-track + infinite mix continuation). Shuffle allowed. */
     MIX,
-    /** Fixed collection (Artist catalog, Album, Playlist, Downloads, Charts). Both Shuffle & Smart Shuffle allowed. */
+    /** Fixed collection (Artist catalog, Album, Playlist, Downloads, Charts). Shuffle allowed. */
     LIST,
 }
 

@@ -49,15 +49,10 @@ class SmartPlaybackController(
     private var skippedSegmentIndices = mutableSetOf<Int>()
     private var monitorJob: Job? = null
     private var mvJob: Job? = null
-    private var smartShuffleJob: Job? = null
     private var sleepJob: Job? = null
 
     private val _sleepTimer = MutableStateFlow(SleepTimerState())
     val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
-
-    private val _smartShuffle = MutableStateFlow(false)
-    val smartShuffle: StateFlow<Boolean> = _smartShuffle.asStateFlow()
-    private val smartInjectedIds = mutableSetOf<String>()
 
     private var baseTrackGain = 1.0f
     private var crossfadeOutTrackId: String? = null
@@ -128,44 +123,6 @@ class SmartPlaybackController(
         _sleepTimer.value = SleepTimerState()
     }
 
-    fun setSmartShuffleEnabled(enabled: Boolean) {
-        smartShuffleJob?.cancel()
-        if (!enabled) {
-            _smartShuffle.value = false
-            // Remove injected Smart Shuffle tracks that haven't played yet.
-            val curIdx = player.currentMediaItemIndex
-            for (i in player.mediaItemCount - 1 downTo 0) {
-                if (i != curIdx && player.getMediaItemAt(i).mediaId in smartInjectedIds) {
-                    player.removeMediaItem(i)
-                }
-            }
-            smartInjectedIds.clear()
-            return
-        }
-        // Smart Shuffle only makes sense on fixed collections (Artist / Album / Playlist), never on Radio/Mix.
-        if (MediaItems.queueMode(player.currentMediaItem) != QueueMode.LIST || player.mediaItemCount <= 1) {
-            _smartShuffle.value = false
-            return
-        }
-        _smartShuffle.value = true
-        player.shuffleModeEnabled = true
-        val seed = player.currentMediaItem?.mediaId ?: return
-        smartShuffleJob = scope.launch {
-            val recs = withContext(Dispatchers.IO) {
-                runCatching { api.radio(seed, auth = api.client.isSignedIn(), limit = 20) }.getOrDefault(emptyList())
-            }
-            if (!_smartShuffle.value || recs.isEmpty()) return@launch
-            val existing = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }.toMutableSet()
-            val fresh = recs.filter { existing.add(it.id) }.take(10)
-            var insertPos = (player.currentMediaItemIndex + 2).coerceAtMost(player.mediaItemCount)
-            for (track in fresh) {
-                smartInjectedIds.add(track.id)
-                player.addMediaItem(insertPos.coerceAtMost(player.mediaItemCount), MediaItems.fromTrack(track, QueueMode.LIST))
-                insertPos = (insertPos + 3).coerceAtMost(player.mediaItemCount)
-            }
-        }
-    }
-
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         // Sleep timer "End of track" stops cleanly right as the track finishes.
         if (_sleepTimer.value.mode == SleepTimerMode.END_OF_TRACK &&
@@ -175,9 +132,6 @@ class SmartPlaybackController(
             _sleepTimer.value = SleepTimerState()
         }
         val mode = MediaItems.queueMode(mediaItem)
-        if (_smartShuffle.value && mode != QueueMode.LIST) {
-            setSmartShuffleEnabled(false)
-        }
         if (mode == QueueMode.RADIO && player.shuffleModeEnabled) {
             player.shuffleModeEnabled = false
         }
@@ -356,7 +310,6 @@ class SmartPlaybackController(
         player.removeListener(this)
         loudnessMap.clear()
         mvChecked.clear()
-        smartInjectedIds.clear()
         scope.cancel()
     }
 

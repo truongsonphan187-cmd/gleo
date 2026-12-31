@@ -128,7 +128,6 @@
     <string name="lyrics_translate">Dịch lời bài hát</string>
     <string name="lyrics_offset">Chỉnh nhịp lời</string>
     <string name="lyrics_offset_value">Độ lệch: %1$+.1fs</string>
-    <string name="smart_shuffle">Trộn thông minh</string>
     <string name="sleep_timer">Hẹn giờ ngủ</string>
     <string name="sleep_timer_off">Tắt</string>
     <string name="sleep_timer_minutes">%1$d phút</string>

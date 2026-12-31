@@ -38,16 +38,18 @@ fun Modifier.tactileClickable(
         label = "pressScale",
     )
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        // Place clickable BEFORE graphicsLayer so hit-testing always uses the unscaled bounds —
+        // holding near a card/row edge never shrinks the hit box out from under a stationary finger.
         .clickable(
             interactionSource = interactionSource,
             indication = ripple(bounded = boundedRipple),
             enabled = enabled,
             onClick = onClick,
         )
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
 }
 
 /**

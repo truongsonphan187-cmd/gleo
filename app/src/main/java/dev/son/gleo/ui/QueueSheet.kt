@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -580,19 +582,28 @@ private fun DraggableQueueRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Main track info area: Tap to jump, Swipe left to remove, Long-press to drag!
+                var bodyCoords by remember(entry.uid) { mutableStateOf<LayoutCoordinates?>(null) }
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
+                        .onGloballyPositioned { bodyCoords = it }
                         .clickable(enabled = !anyDragging && !swiping, onClick = onTapPlay)
                         .pointerInput(entry.uid) {
+                            var lastRootY = 0f
                             detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    if (!swiping) latestOnStartDrag()
+                                onDragStart = { startLocal ->
+                                    if (!swiping) {
+                                        lastRootY = (bodyCoords?.takeIf { it.isAttached }?.localToRoot(startLocal) ?: startLocal).y
+                                        latestOnStartDrag()
+                                    }
                                 },
-                                onDrag = { change, dragAmount ->
+                                onDrag = { change, _ ->
                                     change.consume()
-                                    latestOnDragDelta(dragAmount.y)
+                                    val curRootY = (bodyCoords?.takeIf { it.isAttached }?.localToRoot(change.position) ?: change.position).y
+                                    val dy = curRootY - lastRootY
+                                    lastRootY = curRootY
+                                    if (dy != 0f) latestOnDragDelta(dy)
                                 },
                                 onDragEnd = { latestOnFinishDrag() },
                                 onDragCancel = { latestOnCancelDrag() },
@@ -603,6 +614,7 @@ private fun DraggableQueueRow(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 if (latestAnyDragging) return@awaitEachGesture
+                                val startRoot = bodyCoords?.takeIf { it.isAttached }?.localToRoot(down.position) ?: down.position
                                 var lockedHorizontal = false
                                 var crossedThreshold = false
                                 var lastDx = 0f
@@ -617,8 +629,9 @@ private fun DraggableQueueRow(
                                         }
                                         return@awaitEachGesture
                                     }
-                                    val dx = change.position.x - down.position.x
-                                    val dy = change.position.y - down.position.y
+                                    val curRoot = bodyCoords?.takeIf { it.isAttached }?.localToRoot(change.position) ?: change.position
+                                    val dx = curRoot.x - startRoot.x
+                                    val dy = curRoot.y - startRoot.y
                                     if (!lockedHorizontal && hypot(dx, dy) > slop) {
                                         if (dx < 0f && abs(dx) > abs(dy) * 1.15f) {
                                             lockedHorizontal = true
@@ -712,17 +725,26 @@ private fun DraggableQueueRow(
                     }
                 }
 
-                // Instant 0-ms drag handle on the right — zero wait, never triggers bottom-sheet collapse
+                // Instant 0-ms drag handle on the right — tracks root-window Y so holding still never vibrates.
+                var handleCoords by remember(entry.uid) { mutableStateOf<LayoutCoordinates?>(null) }
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(10.dp))
+                        .onGloballyPositioned { handleCoords = it }
                         .pointerInput(entry.uid) {
+                            var lastRootY = 0f
                             detectDragGestures(
-                                onDragStart = { latestOnStartDrag() },
-                                onDrag = { change, dragAmount ->
+                                onDragStart = { startLocal ->
+                                    lastRootY = (handleCoords?.takeIf { it.isAttached }?.localToRoot(startLocal) ?: startLocal).y
+                                    latestOnStartDrag()
+                                },
+                                onDrag = { change, _ ->
                                     change.consume()
-                                    latestOnDragDelta(dragAmount.y)
+                                    val curRootY = (handleCoords?.takeIf { it.isAttached }?.localToRoot(change.position) ?: change.position).y
+                                    val dy = curRootY - lastRootY
+                                    lastRootY = curRootY
+                                    if (dy != 0f) latestOnDragDelta(dy)
                                 },
                                 onDragEnd = { latestOnFinishDrag() },
                                 onDragCancel = { latestOnCancelDrag() },

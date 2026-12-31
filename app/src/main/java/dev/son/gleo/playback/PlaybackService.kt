@@ -205,9 +205,6 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             smartController.sleepTimer.collect { PlaybackBridge.updateSleepTimer(it) }
         }
-        serviceScope.launch {
-            smartController.smartShuffle.collect { PlaybackBridge.updateSmartShuffle(it) }
-        }
 
         // Restore persisted queue on startup (paused, with lightweight URL pre-warm for instant Play).
         restoreQueue(player, app)
@@ -397,7 +394,6 @@ class PlaybackService : MediaSessionService() {
         }
         PlaybackBridge.smartController = null
         PlaybackBridge.updateSleepTimer(SleepTimerState())
-        PlaybackBridge.updateSmartShuffle(false)
         PlaybackBridge.setRecovering(false)
         serviceScope.cancel()
         routeMonitor.close()

@@ -684,9 +684,7 @@ fun LibraryScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            if (vm.libraryLoading && vm.savedPlaylists.isEmpty() && vm.savedAlbums.isEmpty()) {
-                item(key = "lib_skeleton") { LibrarySkeleton() }
-            } else if (vm.libraryLoading) {
+            if (vm.libraryLoading && (vm.savedPlaylists.isNotEmpty() || vm.savedAlbums.isNotEmpty())) {
                 item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             }
 
@@ -701,7 +699,7 @@ fun LibraryScreen(
                 }
             }
 
-            // Quick shortcuts: Liked Songs, History & Downloads
+            // Quick shortcuts: Liked Songs, History & Downloads (always pinned above Playlists/Albums)
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -731,6 +729,10 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+            }
+
+            if (vm.libraryLoading && vm.savedPlaylists.isEmpty() && vm.savedAlbums.isEmpty()) {
+                item(key = "lib_skeleton") { LibrarySkeleton() }
             }
 
             if (vm.savedPlaylists.isNotEmpty()) {

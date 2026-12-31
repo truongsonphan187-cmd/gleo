@@ -128,7 +128,6 @@
     <string name="lyrics_translate">Translate lyrics</string>
     <string name="lyrics_offset">Lyrics timing</string>
     <string name="lyrics_offset_value">Offset: %1$+.1fs</string>
-    <string name="smart_shuffle">Smart Shuffle</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="sleep_timer_off">Off</string>
     <string name="sleep_timer_minutes">%1$d min</string>

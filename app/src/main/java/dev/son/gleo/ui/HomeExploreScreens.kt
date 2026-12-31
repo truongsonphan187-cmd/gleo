@@ -96,7 +96,7 @@ fun HomeScreen(
         }
 
         if (vm.homeLoading && page == null) {
-            HomeSkeleton(modifier = Modifier.weight(1f))
+            HomeSkeleton(signedIn = signedIn, modifier = Modifier.weight(1f))
             return
         }
 

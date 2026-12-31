@@ -142,7 +142,7 @@ fun DetailScreen(
                     CollectionDetailSkeleton(modifier = Modifier.weight(1f))
                 is DetailRoute.ArtistReleases -> GridReleasesSkeleton(modifier = Modifier.weight(1f))
                 is DetailRoute.History -> SongListSkeleton(rows = 9, modifier = Modifier.weight(1f))
-                is DetailRoute.MoodCategory -> HomeSkeleton(modifier = Modifier.weight(1f))
+                is DetailRoute.MoodCategory -> MoodCategorySkeleton(modifier = Modifier.weight(1f))
                 is DetailRoute.Downloads, is DetailRoute.Settings -> Unit
             }
             return

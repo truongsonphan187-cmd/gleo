@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -121,11 +123,6 @@ fun MiniPlayerBar(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .graphicsLayer {
-                            val s = pressScale.value
-                            scaleX = s
-                            scaleY = s
-                        }
                         .pointerInput(hasPrev, hasNext) {
                             val slop = viewConfiguration.touchSlop
                             awaitEachGesture {
@@ -176,39 +173,49 @@ fun MiniPlayerBar(
                         }
                         .padding(vertical = 2.dp),
                 ) {
-                    AnimatedContent(
-                        targetState = track,
-                        contentKey = { it.id },
-                        transitionSpec = {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                        },
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
-                                val dx = animatedDragX.value
-                                translationX = dx
-                                alpha = (1f - abs(dx) / (maxDragPx * 1.9f)).coerceIn(0.45f, 1f)
+                                val s = pressScale.value
+                                scaleX = s
+                                scaleY = s
                             },
-                        label = "miniTrack",
-                    ) { t ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ArtworkBox(t.artworkFor(226), Modifier.size(44.dp), cornerRadius = 8.dp, targetPx = 226)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = t.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = if (hasError) stringResource(R.string.playback_error) else t.artistText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                    ) {
+                        AnimatedContent(
+                            targetState = track,
+                            contentKey = { it.id },
+                            transitionSpec = {
+                                fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    val dx = animatedDragX.value
+                                    translationX = dx
+                                    alpha = (1f - abs(dx) / (maxDragPx * 1.9f)).coerceIn(0.45f, 1f)
+                                },
+                            label = "miniTrack",
+                        ) { t ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ArtworkBox(t.artworkFor(226), Modifier.size(44.dp), cornerRadius = 8.dp, targetPx = 226)
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = t.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (hasError) stringResource(R.string.playback_error) else t.artistText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -326,29 +333,43 @@ private fun TactilePlayButton(
         animationSpec = spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow),
         label = "playCorner",
     )
-    FilledIconButton(
-        onClick = {
-            haptics.click()
-            onClick()
-        },
-        interactionSource = interactionSource,
+    // Fixed unscaled outer hit-box so holding near the button rim never shrinks the touch target & jitters.
+    Box(
         modifier = Modifier
             .size(size)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            },
-        shape = RoundedCornerShape(cornerRadius),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    haptics.click()
+                    onClick()
+                },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = when {
-                hasError -> Icons.Default.Refresh
-                playing -> Icons.Default.Pause
-                else -> Icons.Default.PlayArrow
-            },
-            contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-            modifier = Modifier.size(iconSize),
-        )
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                },
+            shape = RoundedCornerShape(cornerRadius),
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = when {
+                        hasError -> Icons.Default.Refresh
+                        playing -> Icons.Default.Pause
+                        else -> Icons.Default.PlayArrow
+                    },
+                    contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        }
     }
 }
 
@@ -362,7 +383,7 @@ private fun SwipeableArtwork(
     size: Dp,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onDragDownDelta: (Float) -> Unit,
+    onDragDownOffset: (Float) -> Unit,
     onDragDownRelease: () -> Unit,
 ) {
     val haptics = rememberGleoHaptics()
@@ -371,6 +392,7 @@ private fun SwipeableArtwork(
     val maxDragPx = with(density) { 170.dp.toPx() }
     var isDragging by remember { mutableStateOf(false) }
     var dragTargetX by remember { mutableFloatStateOf(0f) }
+    var artCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val animatedDragX = animateFloatAsState(
         targetValue = dragTargetX,
         animationSpec = if (isDragging) snap() else spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
@@ -386,21 +408,22 @@ private fun SwipeableArtwork(
     Box(
         modifier = Modifier
             .size(size)
+            .onGloballyPositioned { artCoords = it }
             .pointerInput(hasPrev, hasNext) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val startRoot = artCoords?.takeIf { it.isAttached }?.localToRoot(down.position) ?: down.position
                     var axis = 0 // 0=undecided, 1=horizontal skip, 2=vertical dismiss, -1=pass to scroll
                     var totalX = 0f
-                    var lastY = down.position.y
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
-                        val dx = change.position.x - down.position.x
-                        val dy = change.position.y - down.position.y
-                        val stepY = change.position.y - lastY
-                        lastY = change.position.y
+                        // Use root-window coordinates so holding a dragged/translated player never oscillates.
+                        val curRoot = artCoords?.takeIf { it.isAttached }?.localToRoot(change.position) ?: change.position
+                        val dx = curRoot.x - startRoot.x
+                        val dy = curRoot.y - startRoot.y
                         if (axis == 0 && hypot(dx, dy) > slop) {
                             axis = when {
                                 abs(dx) >= abs(dy) -> 1
@@ -416,7 +439,7 @@ private fun SwipeableArtwork(
                             dragTargetX = totalX
                         } else if (axis == 2) {
                             change.consume()
-                            onDragDownDelta(stepY)
+                            onDragDownOffset(dy)
                         }
                     }
                     isDragging = false
@@ -479,7 +502,6 @@ fun NowPlayingScreen(
     hasNext: Boolean,
     canShuffle: Boolean,
     shuffleEnabled: Boolean,
-    smartShuffleEnabled: Boolean,
     repeatMode: Int,
     sleepTimer: SleepTimerState,
     signedIn: Boolean,
@@ -491,7 +513,7 @@ fun NowPlayingScreen(
     onPrev: () -> Unit,
     onSwipePrev: () -> Unit = onPrev,
     onNext: () -> Unit,
-    onCycleShuffle: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onSetSleepTimerMinutes: (Int) -> Unit,
     onSetSleepTimerEndOfTrack: () -> Unit,
@@ -517,9 +539,9 @@ fun NowPlayingScreen(
         label = "collapseY",
     )
 
-    fun handleDragDownDelta(dy: Float) {
+    fun handleDragDownOffset(totalDy: Float) {
         isCollapsingDrag = true
-        collapseTargetY = (collapseTargetY + dy).coerceAtLeast(0f)
+        collapseTargetY = totalDy.coerceAtLeast(0f)
     }
 
     fun handleDragDownRelease() {
@@ -598,28 +620,31 @@ fun NowPlayingScreen(
                     .padding(horizontal = 20.dp),
             ) {
                 // Drag handle + Top bar (swipe down anywhere on header collapses player smoothly)
+                var headerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onGloballyPositioned { headerCoords = it }
                         .pointerInput(Unit) {
                             val slop = viewConfiguration.touchSlop
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                val startRoot = headerCoords?.takeIf { it.isAttached }?.localToRoot(down.position) ?: down.position
                                 var draggingDown = false
-                                var lastY = down.position.y
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) break
-                                    val dy = change.position.y - down.position.y
-                                    val stepY = change.position.y - lastY
-                                    lastY = change.position.y
-                                    if (!draggingDown && dy > slop && abs(dy) > abs(change.position.x - down.position.x)) {
+                                    // Track root-window offset so holding a pull-down gesture is rock-solid (0 jitter).
+                                    val curRoot = headerCoords?.takeIf { it.isAttached }?.localToRoot(change.position) ?: change.position
+                                    val dx = curRoot.x - startRoot.x
+                                    val dy = curRoot.y - startRoot.y
+                                    if (!draggingDown && dy > slop && abs(dy) > abs(dx)) {
                                         draggingDown = true
                                     }
                                     if (draggingDown) {
                                         change.consume()
-                                        handleDragDownDelta(stepY)
+                                        handleDragDownOffset(dy)
                                     }
                                 }
                                 if (draggingDown) handleDragDownRelease()
@@ -768,7 +793,7 @@ fun NowPlayingScreen(
                                     size = artSide,
                                     onPrev = triggerSwipePrev,
                                     onNext = triggerNext,
-                                    onDragDownDelta = ::handleDragDownDelta,
+                                    onDragDownOffset = ::handleDragDownOffset,
                                     onDragDownRelease = ::handleDragDownRelease,
                                 )
                                 Spacer(Modifier.width(24.dp))
@@ -782,14 +807,13 @@ fun NowPlayingScreen(
                                         hasNext = hasNext,
                                         canShuffle = canShuffle,
                                         shuffleEnabled = shuffleEnabled,
-                                        smartShuffleEnabled = smartShuffleEnabled,
                                         repeatMode = repeatMode,
                                         signedIn = signedIn,
                                         isLiked = isLiked,
                                         onTogglePlay = onTogglePlay,
                                         onPrev = triggerPrev,
                                         onNext = triggerNext,
-                                        onCycleShuffle = onCycleShuffle,
+                                        onToggleShuffle = onToggleShuffle,
                                         onCycleRepeat = onCycleRepeat,
                                         onToggleLike = onToggleLike,
                                         onAddToPlaylist = onAddToPlaylist,
@@ -817,7 +841,7 @@ fun NowPlayingScreen(
                                     size = artSide,
                                     onPrev = triggerSwipePrev,
                                     onNext = triggerNext,
-                                    onDragDownDelta = ::handleDragDownDelta,
+                                    onDragDownOffset = ::handleDragDownOffset,
                                     onDragDownRelease = ::handleDragDownRelease,
                                 )
                                 Spacer(Modifier.height(22.dp))
@@ -830,14 +854,13 @@ fun NowPlayingScreen(
                                     hasNext = hasNext,
                                     canShuffle = canShuffle,
                                     shuffleEnabled = shuffleEnabled,
-                                    smartShuffleEnabled = smartShuffleEnabled,
                                     repeatMode = repeatMode,
                                     signedIn = signedIn,
                                     isLiked = isLiked,
                                     onTogglePlay = onTogglePlay,
                                     onPrev = triggerPrev,
                                     onNext = triggerNext,
-                                    onCycleShuffle = onCycleShuffle,
+                                    onToggleShuffle = onToggleShuffle,
                                     onCycleRepeat = onCycleRepeat,
                                     onToggleLike = onToggleLike,
                                     onAddToPlaylist = onAddToPlaylist,
@@ -906,14 +929,13 @@ private fun PlayerControlsBlock(
     hasNext: Boolean,
     canShuffle: Boolean,
     shuffleEnabled: Boolean,
-    smartShuffleEnabled: Boolean,
     repeatMode: Int,
     signedIn: Boolean,
     isLiked: Boolean,
     onTogglePlay: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
-    onCycleShuffle: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleLike: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -995,15 +1017,15 @@ private fun PlayerControlsBlock(
             enabled = canShuffle,
             onClick = {
                 haptics.tick()
-                onCycleShuffle()
+                onToggleShuffle()
             },
         ) {
             Icon(
-                imageVector = if (smartShuffleEnabled) Icons.Default.AutoAwesome else Icons.Default.Shuffle,
-                contentDescription = stringResource(if (smartShuffleEnabled) R.string.smart_shuffle else R.string.shuffle),
+                imageVector = Icons.Default.Shuffle,
+                contentDescription = stringResource(R.string.shuffle),
                 tint = when {
                     !canShuffle -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)
-                    shuffleEnabled || smartShuffleEnabled -> MaterialTheme.colorScheme.primary
+                    shuffleEnabled -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
