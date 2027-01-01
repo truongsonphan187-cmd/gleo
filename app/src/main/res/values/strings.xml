@@ -132,6 +132,13 @@
     <string name="sleep_timer_off">Off</string>
     <string name="sleep_timer_minutes">%1$d min</string>
     <string name="sleep_timer_end_track">End of current track</string>
+    <string name="inactivity_channel_name">Playback auto-pause</string>
+    <string name="inactivity_paused_title">Still listening?</string>
+    <string name="inactivity_paused_body">Paused after 1 hour without activity so your music won’t keep running while you sleep.</string>
+    <string name="inactivity_paused_notif_body">Paused after 1 hour of inactivity. Open Gleo to continue listening.</string>
+    <string name="inactivity_continue">Continue</string>
+    <string name="settings_auto_pause_inactive">Auto-pause when inactive</string>
+    <string name="settings_auto_pause_inactive_desc">Pause playback after 1 hour without interaction (e.g. if you fell asleep).</string>
     <string name="settings_prefer_audio">Prefer studio audio over MV</string>
     <string name="settings_prefer_audio_desc">Automatically play the album audio version instead of a music video when available.</string>
     <string name="settings_sponsorblock">Skip non-music parts (SponsorBlock)</string>

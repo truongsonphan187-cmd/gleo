@@ -19,6 +19,7 @@ data class SettingsState(
     val preferAudioOverMv: Boolean = true,
     val sponsorBlockEnabled: Boolean = true,
     val volumeNormalization: Boolean = true,
+    val autoPauseInactive: Boolean = true,
     val audioEnhancer: AudioEnhancerMode = AudioEnhancerMode.DEFAULT,
     val crossfadeSeconds: Int = 0,
     val cacheLimitMb: Int = 500,
@@ -54,6 +55,7 @@ class AppSettings(context: Context) {
         preferAudioOverMv = prefs.getBoolean("preferAudioOverMv", true),
         sponsorBlockEnabled = prefs.getBoolean("sponsorBlockEnabled", true),
         volumeNormalization = prefs.getBoolean("volumeNormalization", true),
+        autoPauseInactive = prefs.getBoolean("autoPauseInactive", true),
         audioEnhancer = when (val raw = prefs.getString("audioEnhancer", AudioEnhancerMode.DEFAULT.name)) {
             "HFR_X", "AURA", "AIR_RESTORE" -> AudioEnhancerMode.HFR_X
             else -> runCatching { AudioEnhancerMode.valueOf(raw ?: AudioEnhancerMode.DEFAULT.name) }
@@ -75,6 +77,7 @@ class AppSettings(context: Context) {
             putBoolean("preferAudioOverMv", next.preferAudioOverMv)
             putBoolean("sponsorBlockEnabled", next.sponsorBlockEnabled)
             putBoolean("volumeNormalization", next.volumeNormalization)
+            putBoolean("autoPauseInactive", next.autoPauseInactive)
             putString("audioEnhancer", next.audioEnhancer.name)
             putInt("crossfadeSeconds", next.crossfadeSeconds)
             putInt("cacheLimitMb", next.cacheLimitMb)

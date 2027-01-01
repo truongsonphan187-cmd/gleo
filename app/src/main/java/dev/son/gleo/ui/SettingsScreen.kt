@@ -207,6 +207,13 @@ fun SettingsScreen(
                             onCheckedChange = { v -> onUpdateSettings { it.copy(volumeNormalization = v) } },
                         )
                         HorizontalDivider()
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_auto_pause_inactive),
+                            subtitle = stringResource(R.string.settings_auto_pause_inactive_desc),
+                            checked = settings.autoPauseInactive,
+                            onCheckedChange = { v -> onUpdateSettings { it.copy(autoPauseInactive = v) } },
+                        )
+                        HorizontalDivider()
                         Text(stringResource(R.string.settings_audio_enhancer), fontWeight = FontWeight.Medium)
                         Text(
                             stringResource(R.string.settings_audio_enhancer_desc),

@@ -132,6 +132,13 @@
     <string name="sleep_timer_off">Tắt</string>
     <string name="sleep_timer_minutes">%1$d phút</string>
     <string name="sleep_timer_end_track">Hết bài hiện tại</string>
+    <string name="inactivity_channel_name">Tự tạm dừng khi quên tắt nhạc</string>
+    <string name="inactivity_paused_title">Bạn vẫn đang nghe chứ?</string>
+    <string name="inactivity_paused_body">Nhạc đã tạm dừng sau 1 giờ không thao tác vì Gleo nghĩ bạn đã ngủ hoặc để quên máy.</string>
+    <string name="inactivity_paused_notif_body">Tạm dừng sau 1 giờ không thao tác. Mở lại Gleo để nghe tiếp nhé.</string>
+    <string name="inactivity_continue">Nghe tiếp</string>
+    <string name="settings_auto_pause_inactive">Tự dừng khi không thao tác</string>
+    <string name="settings_auto_pause_inactive_desc">Tạm dừng nhạc sau 1 giờ phát liên tục không có thao tác (khi bạn ngủ quên hoặc để quên máy).</string>
     <string name="settings_prefer_audio">Ưu tiên bản Audio chuẩn thay MV</string>
     <string name="settings_prefer_audio_desc">Tự động chuyển sang bản thu album khi gặp MV có intro hoặc đoạn thoại.</string>
     <string name="settings_sponsorblock">Bỏ qua đoạn không phải nhạc (SponsorBlock)</string>

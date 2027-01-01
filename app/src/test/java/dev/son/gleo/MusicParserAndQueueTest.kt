@@ -7,6 +7,7 @@ import dev.son.gleo.auth.InMemorySessionStore
 import dev.son.gleo.model.Link
 import dev.son.gleo.model.MediaTarget
 import dev.son.gleo.model.Track
+import dev.son.gleo.playback.InactivityGuard
 import dev.son.gleo.playback.PersistedQueue
 import dev.son.gleo.playback.QueueMode
 import dev.son.gleo.playback.QueuePersistence
@@ -210,6 +211,53 @@ class MusicParserAndQueueTest {
         // Removing id_b preserves UIDs of all remaining tracks
         val afterRemove = reconcileQueueEntries(afterCommit, listOf(t1, t4, t3)) { uid++ }
         assertEquals(listOf(1L, 4L, 3L), afterRemove.map { it.uid })
+    }
+
+    @Test
+    fun inactivityGuardTriggersAfterOneHourWithoutActivityAndResetsOnInteraction() {
+        val oneHour = InactivityGuard.DEFAULT_TIMEOUT_MS
+        val guard = InactivityGuard(timeoutMs = oneHour)
+        var t = 1_000L
+
+        // Initial tick establishes baseline without triggering
+        assertFalse(guard.onPlayingTick(t, enabled = true, sleepTimerActive = false))
+
+        // 50 minutes continuous playback -> still below 1 hour
+        repeat(100) {
+            t += 30_000L
+            assertFalse(guard.onPlayingTick(t, enabled = true, sleepTimerActive = false))
+        }
+        assertEquals(50L * 60_000L, guard.elapsedContinuousMs)
+
+        // User interacts (e.g. skips song or touches app) -> resets completely to 0
+        guard.noteUserActivity(t)
+        assertEquals(0L, guard.elapsedContinuousMs)
+
+        // 30 minutes playing, then paused for 45 minutes -> paused time must NOT count!
+        repeat(60) {
+            t += 30_000L
+            assertFalse(guard.onPlayingTick(t, enabled = true, sleepTimerActive = false))
+        }
+        guard.onPlaybackStopped()
+        t += 45L * 60_000L
+        assertFalse(guard.onPlayingTick(t, enabled = true, sleepTimerActive = false))
+        assertEquals(30L * 60_000L, guard.elapsedContinuousMs)
+
+        // 29.5 more minutes playing -> still not triggered; final 30s hits 60 min -> triggers!
+        repeat(59) {
+            t += 30_000L
+            assertFalse(guard.onPlayingTick(t, enabled = true, sleepTimerActive = false))
+        }
+        t += 30_000L
+        assertTrue(guard.onPlayingTick(t, enabled = true, sleepTimerActive = false))
+        assertEquals(0L, guard.elapsedContinuousMs)
+
+        // Disabled setting or active sleep timer must never auto-pause
+        repeat(150) {
+            t += 30_000L
+            assertFalse(guard.onPlayingTick(t, enabled = false, sleepTimerActive = false))
+            assertFalse(guard.onPlayingTick(t, enabled = true, sleepTimerActive = true))
+        }
     }
 
     @Test

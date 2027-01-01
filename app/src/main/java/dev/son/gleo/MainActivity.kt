@@ -3,6 +3,7 @@ package dev.son.gleo
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -46,7 +48,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -72,6 +77,26 @@ class MainActivity : ComponentActivity() {
     private val vm by viewModels<AppViewModel>()
     private var controller by mutableStateOf<MediaController?>(null)
     private var controllerFailed by mutableStateOf(false)
+    private var lastActivityPingMs = 0L
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastActivityPingMs >= 5_000L) {
+            lastActivityPingMs = now
+            PlaybackBridge.smartController?.noteUserActivity()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lastActivityPingMs = SystemClock.elapsedRealtime()
+        PlaybackBridge.smartController?.noteUserActivity()
+        // Clear the status-bar inactivity notification once the user returns to the app;
+        // the lightweight in-app banner stays visible until they tap Continue or dismiss it.
+        getSystemService(NotificationManager::class.java)
+            ?.cancel(PlaybackService.INACTIVITY_NOTIFICATION_ID)
+    }
 
     private val connection by lazy {
         MediaController.Builder(
@@ -211,10 +236,7 @@ class MainActivity : ComponentActivity() {
                                 Text(stringResource(R.string.action_failed))
                             }
                         } else {
-                            HomeSkeleton(
-                                signedIn = session != null,
-                                modifier = Modifier.safeDrawingPadding().padding(top = 64.dp),
-                            )
+                            ColdStartHomeShell(signedIn = session != null)
                         }
                     } else {
                         MainShell(
@@ -275,6 +297,7 @@ private fun MainShell(
     val settingsState by vm.settings.state.collectAsState()
     val offlineState by vm.offline.state.collectAsState()
     val sleepTimer by PlaybackBridge.sleepTimer.collectAsState()
+    val inactivityPaused by PlaybackBridge.inactivityPaused.collectAsState()
     val audioInfo by PlaybackBridge.audioInfo.collectAsState()
     val signedIn = session != null
     var cacheBytesTick by remember { mutableIntStateOf(0) }
@@ -949,6 +972,129 @@ private fun MainShell(
                     onOpenMore = { actionTrack = activeTrack to false },
                 )
             }
+        }
+
+        // Gentle YouTube-style "Still listening?" notice when paused after 1 hour without activity
+        AnimatedVisibility(
+            visible = inactivityPaused && currentTrack != null,
+            enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(140)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                tonalElevation = 6.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bedtime,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.inactivity_paused_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(R.string.inactivity_paused_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.click()
+                            PlaybackBridge.smartController?.dismissInactivityNotice()
+                            if (!isPlaying) togglePlay()
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(stringResource(R.string.inactivity_continue))
+                    }
+                    IconButton(
+                        onClick = {
+                            haptics.tick()
+                            PlaybackBridge.smartController?.dismissInactivityNotice()
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.close),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ColdStartHomeShell(signedIn: Boolean) {
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                val items = listOf(
+                    Triple(MainTab.HOME, R.string.tab_home, Icons.Default.Home),
+                    Triple(MainTab.EXPLORE, R.string.tab_explore, Icons.Default.Explore),
+                    Triple(MainTab.SEARCH, R.string.tab_search, Icons.Default.Search),
+                    Triple(MainTab.LIBRARY, R.string.tab_library, Icons.Default.LibraryMusic),
+                )
+                items.forEach { (tab, label, icon) ->
+                    NavigationBarItem(
+                        selected = tab == MainTab.HOME,
+                        onClick = {},
+                        icon = { Icon(icon, contentDescription = stringResource(label)) },
+                        label = { Text(stringResource(label), maxLines = 1) },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.gleo_mark_header),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                windowInsets = WindowInsets(0),
+            )
+            HomeSkeleton(signedIn = signedIn, modifier = Modifier.weight(1f))
         }
     }
 }

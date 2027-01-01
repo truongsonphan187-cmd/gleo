@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.son.gleo.playback
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -146,9 +153,13 @@ class PlaybackService : MediaSessionService() {
         }
 
         // Ensure Play from One UI's lockscreen/status-bar media pill, notification, or Bluetooth
-        // headset always recovers cleanly from IDLE / ERROR / ENDED states.
+        // headset always recovers cleanly from IDLE / ERROR / ENDED states and counts as user activity.
         val sessionPlayer = object : ForwardingPlayer(player) {
             override fun play() {
+                if (::smartController.isInitialized) {
+                    smartController.noteUserActivity()
+                    smartController.dismissInactivityNotice()
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     seekToDefaultPosition()
                 }
@@ -156,6 +167,16 @@ class PlaybackService : MediaSessionService() {
                     prepare()
                 }
                 super.play()
+            }
+
+            override fun seekToNext() {
+                if (::smartController.isInitialized) smartController.noteUserActivity()
+                super.seekToNext()
+            }
+
+            override fun seekToPrevious() {
+                if (::smartController.isInitialized) smartController.noteUserActivity()
+                super.seekToPrevious()
             }
         }
 
@@ -190,6 +211,8 @@ class PlaybackService : MediaSessionService() {
             streams = app.streams,
             settings = app.settings,
             masteringSink = renderersFactory.masteringSink,
+            onInactivityAutoPaused = { postInactivityNotification(openAppIntent) },
+            onInactivityCleared = { cancelInactivityNotification() },
         )
         player.addListener(smartController)
         PlaybackBridge.smartController = smartController
@@ -204,6 +227,9 @@ class PlaybackService : MediaSessionService() {
 
         serviceScope.launch {
             smartController.sleepTimer.collect { PlaybackBridge.updateSleepTimer(it) }
+        }
+        serviceScope.launch {
+            smartController.inactivityPaused.collect { PlaybackBridge.setInactivityPaused(it) }
         }
 
         // Restore persisted queue on startup (paused, with lightweight URL pre-warm for instant Play).
@@ -394,7 +420,9 @@ class PlaybackService : MediaSessionService() {
         }
         PlaybackBridge.smartController = null
         PlaybackBridge.updateSleepTimer(SleepTimerState())
+        PlaybackBridge.setInactivityPaused(false)
         PlaybackBridge.setRecovering(false)
+        cancelInactivityNotification()
         serviceScope.cancel()
         routeMonitor.close()
         audioSessionNotifier.close()
@@ -404,5 +432,41 @@ class PlaybackService : MediaSessionService() {
         session.player.release()
         session.release()
         super.onDestroy()
+    }
+
+    private fun postInactivityNotification(openAppIntent: PendingIntent) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(
+            INACTIVITY_CHANNEL_ID,
+            getString(dev.son.gleo.R.string.inactivity_channel_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(channel)
+        val notification = Notification.Builder(this, INACTIVITY_CHANNEL_ID)
+            .setSmallIcon(dev.son.gleo.R.drawable.gleo_placeholder_mark)
+            .setContentTitle(getString(dev.son.gleo.R.string.inactivity_paused_title))
+            .setContentText(getString(dev.son.gleo.R.string.inactivity_paused_notif_body))
+            .setContentIntent(openAppIntent)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(INACTIVITY_NOTIFICATION_ID, notification)
+    }
+
+    private fun cancelInactivityNotification() {
+        getSystemService(NotificationManager::class.java)?.cancel(INACTIVITY_NOTIFICATION_ID)
+    }
+
+    companion object {
+        const val INACTIVITY_CHANNEL_ID = "gleo_inactivity"
+        const val INACTIVITY_NOTIFICATION_ID = 4107
     }
 }

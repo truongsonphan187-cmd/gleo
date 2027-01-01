@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -164,9 +165,10 @@ private fun SongRowSkeletonItem(
  */
 @Composable
 private fun MediaCardSkeletonRow(
-    cardWidth: Dp = 148.dp,
+    cardWidth: Dp = 150.dp,
     count: Int = 4,
     round: Boolean = false,
+    showSubtitle: Boolean = true,
 ) {
     LazyRow(
         userScrollEnabled = false,
@@ -186,14 +188,16 @@ private fun MediaCardSkeletonRow(
                 )
                 Spacer(Modifier.height(8.dp))
                 ShimmerBox(
-                    modifier = Modifier.fillMaxWidth(if (idx % 2 == 0) 0.82f else 0.68f).height(13.dp),
+                    modifier = Modifier.fillMaxWidth(if (idx % 2 == 0) 0.84f else 0.68f).height(14.dp),
                     shape = RoundedCornerShape(5.dp),
                 )
-                Spacer(Modifier.height(5.dp))
-                ShimmerBox(
-                    modifier = Modifier.fillMaxWidth(0.54f).height(11.dp),
-                    shape = RoundedCornerShape(5.dp),
-                )
+                if (showSubtitle) {
+                    Spacer(Modifier.height(5.dp))
+                    ShimmerBox(
+                        modifier = Modifier.fillMaxWidth(0.56f).height(11.dp),
+                        shape = RoundedCornerShape(5.dp),
+                    )
+                }
             }
         }
     }
@@ -207,20 +211,55 @@ private fun ShelfHeadingSkeleton(
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         if (straplineWidth != null) {
             ShimmerBox(
-                modifier = Modifier.width(straplineWidth).height(10.dp),
+                modifier = Modifier.width(straplineWidth).height(11.dp),
                 shape = RoundedCornerShape(4.dp),
             )
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
         }
         ShimmerBox(
-            modifier = Modifier.width(titleWidth).height(21.dp),
+            modifier = Modifier.width(titleWidth).height(22.dp),
             shape = RoundedCornerShape(6.dp),
         )
     }
 }
 
+@Composable
+private fun CardShelfSkeleton(
+    titleWidth: Dp,
+    straplineWidth: Dp? = null,
+    cardWidth: Dp = 150.dp,
+    count: Int = 4,
+    showSubtitle: Boolean = true,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        ShelfHeadingSkeleton(titleWidth = titleWidth, straplineWidth = straplineWidth)
+        Spacer(Modifier.height(4.dp))
+        MediaCardSkeletonRow(cardWidth = cardWidth, count = count, showSubtitle = showSubtitle)
+    }
+}
+
+@Composable
+private fun SongShelfSkeleton(
+    titleWidth: Dp,
+    straplineWidth: Dp? = null,
+    rows: Int = 4,
+) {
+    val widths = listOf(0.66f to 0.40f, 0.54f to 0.34f, 0.72f to 0.44f, 0.58f to 0.36f)
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        ShelfHeadingSkeleton(titleWidth = titleWidth, straplineWidth = straplineWidth)
+        Spacer(Modifier.height(4.dp))
+        repeat(rows) { i ->
+            val (t, s) = widths[i % widths.size]
+            SongRowSkeletonItem(titleFraction = t, subtitleFraction = s)
+        }
+    }
+}
+
 // -----------------------------------------------------------------------------
 // Full-screen & inline skeletons matching every Gleo screen 1:1
+// Every full-screen skeleton uses `LazyColumn(userScrollEnabled = false)` so
+// bottom-edge items measure at their true height and clip cleanly at the viewport
+// boundary instead of getting squished vertically into flat pills.
 // -----------------------------------------------------------------------------
 
 @Composable
@@ -229,60 +268,98 @@ fun HomeSkeleton(
     modifier: Modifier = Modifier,
 ) {
     ShimmerHost(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Guest sign-in banner card (matches real HomeScreen when signed out)
+        LazyColumn(
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            // Guest sign-in banner card (exact geometry of real HomeScreen guest card)
             if (!signedIn) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                item(key = "sk_guest") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        shape = RoundedCornerShape(16.dp),
                     ) {
-                        ShimmerBox(modifier = Modifier.fillMaxWidth(0.64f).height(18.dp), shape = RoundedCornerShape(6.dp))
-                        ShimmerBox(modifier = Modifier.fillMaxWidth(0.92f).height(12.dp), shape = RoundedCornerShape(5.dp))
-                        ShimmerBox(modifier = Modifier.fillMaxWidth(0.72f).height(12.dp), shape = RoundedCornerShape(5.dp))
-                        Spacer(Modifier.height(4.dp))
-                        ShimmerBox(modifier = Modifier.width(156.dp).height(38.dp), shape = RoundedCornerShape(20.dp))
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.64f).height(18.dp), shape = RoundedCornerShape(6.dp))
+                            Spacer(Modifier.height(7.dp))
+                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.92f).height(12.dp), shape = RoundedCornerShape(5.dp))
+                            Spacer(Modifier.height(5.dp))
+                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.68f).height(12.dp), shape = RoundedCornerShape(5.dp))
+                            Spacer(Modifier.height(12.dp))
+                            ShimmerBox(modifier = Modifier.width(166.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                        }
                     }
                 }
             }
 
-            // Mood filter chips row (matches HomeScreen LazyRow chips)
-            LazyRow(
-                userScrollEnabled = false,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                val chipWidths = listOf(84.dp, 92.dp, 72.dp, 88.dp, 82.dp)
-                items(chipWidths.size) { i ->
-                    ShimmerBox(modifier = Modifier.width(chipWidths[i]).height(32.dp), shape = RoundedCornerShape(8.dp))
+            // Mood filter chips row (matches FilterChip 32dp height + 8dp M3 vertical touch margin + 6dp LazyRow padding)
+            item(key = "sk_chips") {
+                LazyRow(
+                    userScrollEnabled = false,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val chipWidths = listOf(84.dp, 94.dp, 72.dp, 88.dp, 82.dp)
+                    items(chipWidths.size) { i ->
+                        ShimmerBox(modifier = Modifier.width(chipWidths[i]).height(32.dp), shape = RoundedCornerShape(8.dp))
+                    }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-            // First carousel shelf (with strapline + title, matching YouTube Music Home)
-            ShelfHeadingSkeleton(titleWidth = 172.dp, straplineWidth = 112.dp)
-            Spacer(Modifier.height(4.dp))
-            MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
-
-            Spacer(Modifier.height(18.dp))
-            // Second carousel shelf (Featured playlists / Song mixes)
-            ShelfHeadingSkeleton(titleWidth = 152.dp)
-            Spacer(Modifier.height(4.dp))
-            MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
-
-            Spacer(Modifier.height(18.dp))
-            // Song shelf (Quick picks)
-            ShelfHeadingSkeleton(titleWidth = 128.dp)
-            Spacer(Modifier.height(4.dp))
-            val widths = listOf(0.66f to 0.40f, 0.54f to 0.34f, 0.72f to 0.44f, 0.58f to 0.36f)
-            widths.forEach { (t, s) -> SongRowSkeletonItem(titleFraction = t, subtitleFraction = s) }
+            if (signedIn) {
+                // Signed-in YouTube Music Home: Listen again (124dp speed dial) -> Quick picks (songs) -> Mixes (150dp)
+                item(key = "sk_speed_dial") {
+                    CardShelfSkeleton(
+                        titleWidth = 148.dp,
+                        straplineWidth = 104.dp,
+                        cardWidth = 124.dp,
+                        count = 5,
+                        showSubtitle = false,
+                    )
+                }
+                item(key = "sk_quick_picks") {
+                    SongShelfSkeleton(
+                        titleWidth = 132.dp,
+                        straplineWidth = 136.dp,
+                        rows = 4,
+                    )
+                }
+                item(key = "sk_mixes") {
+                    CardShelfSkeleton(
+                        titleWidth = 164.dp,
+                        cardWidth = 150.dp,
+                        count = 4,
+                    )
+                }
+            } else {
+                // Guest YouTube Music Home: Featured carousel (with strapline) -> Song mixes carousel -> Songs
+                item(key = "sk_guest_shelf1") {
+                    CardShelfSkeleton(
+                        titleWidth = 176.dp,
+                        straplineWidth = 138.dp,
+                        cardWidth = 150.dp,
+                        count = 4,
+                    )
+                }
+                item(key = "sk_guest_shelf2") {
+                    CardShelfSkeleton(
+                        titleWidth = 152.dp,
+                        cardWidth = 150.dp,
+                        count = 4,
+                    )
+                }
+                item(key = "sk_guest_shelf3") {
+                    SongShelfSkeleton(
+                        titleWidth = 128.dp,
+                        rows = 4,
+                    )
+                }
+            }
         }
     }
 }
@@ -290,33 +367,36 @@ fun HomeSkeleton(
 @Composable
 fun ExploreSkeleton(modifier: Modifier = Modifier) {
     ShimmerHost(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // New releases carousel
-            Spacer(Modifier.height(12.dp))
-            ShelfHeadingSkeleton(titleWidth = 148.dp)
-            Spacer(Modifier.height(6.dp))
-            MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
-
-            Spacer(Modifier.height(18.dp))
-            // Top songs list
-            ShelfHeadingSkeleton(titleWidth = 120.dp)
-            Spacer(Modifier.height(4.dp))
-            val widths = listOf(0.64f to 0.42f, 0.70f to 0.36f, 0.56f to 0.38f, 0.68f to 0.44f, 0.52f to 0.32f)
-            widths.forEach { (t, s) -> SongRowSkeletonItem(titleFraction = t, subtitleFraction = s) }
-
-            Spacer(Modifier.height(16.dp))
-            // Mood tiles
-            ShelfHeadingSkeleton(titleWidth = 156.dp)
-            Spacer(Modifier.height(8.dp))
-            LazyRow(
-                userScrollEnabled = false,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                val tileWidths = listOf(116.dp, 128.dp, 112.dp, 124.dp)
-                items(tileWidths.size) { i ->
-                    ShimmerBox(modifier = Modifier.width(tileWidths[i]).height(44.dp), shape = RoundedCornerShape(10.dp))
+        LazyColumn(
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item(key = "exp_nr") {
+                Column(modifier = Modifier.padding(top = 8.dp)) {
+                    ShelfHeadingSkeleton(titleWidth = 148.dp)
+                    Spacer(Modifier.height(6.dp))
+                    MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
+                }
+            }
+            item(key = "exp_top") {
+                SongShelfSkeleton(titleWidth = 120.dp, rows = 5)
+            }
+            item(key = "exp_moods") {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    ShelfHeadingSkeleton(titleWidth = 156.dp)
+                    Spacer(Modifier.height(8.dp))
+                    LazyRow(
+                        userScrollEnabled = false,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        val tileWidths = listOf(116.dp, 128.dp, 112.dp, 124.dp)
+                        items(tileWidths.size) { i ->
+                            ShimmerBox(modifier = Modifier.width(tileWidths[i]).height(44.dp), shape = RoundedCornerShape(10.dp))
+                        }
+                    }
                 }
             }
         }
@@ -326,21 +406,14 @@ fun ExploreSkeleton(modifier: Modifier = Modifier) {
 @Composable
 fun MoodCategorySkeleton(modifier: Modifier = Modifier) {
     ShimmerHost(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
-            ShelfHeadingSkeleton(titleWidth = 162.dp)
-            Spacer(Modifier.height(4.dp))
-            MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
-
-            Spacer(Modifier.height(18.dp))
-            ShelfHeadingSkeleton(titleWidth = 140.dp)
-            Spacer(Modifier.height(4.dp))
-            MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
-
-            Spacer(Modifier.height(18.dp))
-            ShelfHeadingSkeleton(titleWidth = 124.dp)
-            Spacer(Modifier.height(4.dp))
-            val widths = listOf(0.64f to 0.40f, 0.56f to 0.36f, 0.70f to 0.42f, 0.58f to 0.34f)
-            widths.forEach { (t, s) -> SongRowSkeletonItem(titleFraction = t, subtitleFraction = s) }
+        LazyColumn(
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+        ) {
+            item(key = "mc_1") { CardShelfSkeleton(titleWidth = 162.dp, cardWidth = 150.dp, count = 4) }
+            item(key = "mc_2") { CardShelfSkeleton(titleWidth = 140.dp, cardWidth = 150.dp, count = 4) }
+            item(key = "mc_3") { SongShelfSkeleton(titleWidth = 124.dp, rows = 4) }
         }
     }
 }
@@ -348,44 +421,52 @@ fun MoodCategorySkeleton(modifier: Modifier = Modifier) {
 @Composable
 fun SearchSkeleton(tab: SearchTab, modifier: Modifier = Modifier) {
     ShimmerHost(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().padding(top = 4.dp)) {
+        LazyColumn(
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+        ) {
             if (tab == SearchTab.ALL) {
-                // Compact Top result card matching both Artist and Song top results
-                ShimmerBox(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).width(104.dp).height(18.dp),
-                    shape = RoundedCornerShape(6.dp),
-                )
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                item(key = "sr_top") {
+                    ShimmerBox(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).width(104.dp).height(18.dp),
+                        shape = RoundedCornerShape(6.dp),
+                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        shape = RoundedCornerShape(16.dp),
                     ) {
-                        ShimmerBox(modifier = Modifier.size(64.dp), shape = RoundedCornerShape(10.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.64f).height(17.dp), shape = RoundedCornerShape(6.dp))
-                            ShimmerBox(modifier = Modifier.fillMaxWidth(0.46f).height(13.dp), shape = RoundedCornerShape(6.dp))
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ShimmerBox(modifier = Modifier.size(64.dp), shape = RoundedCornerShape(10.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ShimmerBox(modifier = Modifier.fillMaxWidth(0.64f).height(17.dp), shape = RoundedCornerShape(6.dp))
+                                ShimmerBox(modifier = Modifier.fillMaxWidth(0.46f).height(13.dp), shape = RoundedCornerShape(6.dp))
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                // Matches CardCarouselRow (Artists / Albums / Playlists)
-                ShimmerBox(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).width(92.dp).height(17.dp),
-                    shape = RoundedCornerShape(6.dp),
-                )
-                MediaCardSkeletonRow(cardWidth = 136.dp, count = 4)
-                Spacer(Modifier.height(12.dp))
-                ShimmerBox(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).width(78.dp).height(17.dp),
-                    shape = RoundedCornerShape(6.dp),
-                )
-                val songWidths = listOf(0.66f to 0.42f, 0.56f to 0.36f, 0.72f to 0.44f, 0.60f to 0.38f)
-                songWidths.forEach { (t, s) -> SongRowSkeletonItem(titleFraction = t, subtitleFraction = s) }
+                item(key = "sr_carousel") {
+                    Spacer(Modifier.height(14.dp))
+                    ShimmerBox(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).width(92.dp).height(17.dp),
+                        shape = RoundedCornerShape(6.dp),
+                    )
+                    MediaCardSkeletonRow(cardWidth = 136.dp, count = 4)
+                }
+                item(key = "sr_songs") {
+                    Spacer(Modifier.height(10.dp))
+                    ShimmerBox(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).width(78.dp).height(17.dp),
+                        shape = RoundedCornerShape(6.dp),
+                    )
+                    val songWidths = listOf(0.66f to 0.42f, 0.56f to 0.36f, 0.72f to 0.44f, 0.60f to 0.38f)
+                    songWidths.forEach { (t, s) -> SongRowSkeletonItem(titleFraction = t, subtitleFraction = s) }
+                }
             } else {
                 val isSongs = tab == SearchTab.SONGS
                 val round = tab == SearchTab.ARTISTS
@@ -399,7 +480,8 @@ fun SearchSkeleton(tab: SearchTab, modifier: Modifier = Modifier) {
                     0.52f to 0.34f,
                     0.64f to 0.40f,
                 )
-                widths.forEach { (t, s) ->
+                items(widths.size) { i ->
+                    val (t, s) = widths[i]
                     SongRowSkeletonItem(
                         titleFraction = t,
                         subtitleFraction = s,
@@ -416,40 +498,47 @@ fun SearchSkeleton(tab: SearchTab, modifier: Modifier = Modifier) {
 @Composable
 fun ArtistDetailSkeleton(modifier: Modifier = Modifier) {
     ShimmerHost(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ShimmerBox(modifier = Modifier.size(156.dp), shape = CircleShape)
-                Spacer(Modifier.height(12.dp))
-                ShimmerBox(modifier = Modifier.width(190.dp).height(24.dp), shape = RoundedCornerShape(7.dp))
-                Spacer(Modifier.height(6.dp))
-                ShimmerBox(modifier = Modifier.width(148.dp).height(13.dp), shape = RoundedCornerShape(6.dp))
-                Spacer(Modifier.height(14.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+        LazyColumn(
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item(key = "art_hdr") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    ShimmerBox(modifier = Modifier.width(106.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
-                    ShimmerBox(modifier = Modifier.width(98.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
-                    ShimmerBox(modifier = Modifier.width(86.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                    ShimmerBox(modifier = Modifier.size(156.dp), shape = CircleShape)
+                    Spacer(Modifier.height(12.dp))
+                    ShimmerBox(modifier = Modifier.width(190.dp).height(24.dp), shape = RoundedCornerShape(7.dp))
+                    Spacer(Modifier.height(6.dp))
+                    ShimmerBox(modifier = Modifier.width(148.dp).height(13.dp), shape = RoundedCornerShape(6.dp))
+                    Spacer(Modifier.height(14.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ShimmerBox(modifier = Modifier.width(106.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                        ShimmerBox(modifier = Modifier.width(98.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                        ShimmerBox(modifier = Modifier.width(86.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                    }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ShimmerBox(modifier = Modifier.width(104.dp).height(18.dp), shape = RoundedCornerShape(6.dp))
-                ShimmerBox(modifier = Modifier.width(72.dp).height(15.dp), shape = RoundedCornerShape(6.dp))
+            item(key = "art_songs") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ShimmerBox(modifier = Modifier.width(104.dp).height(18.dp), shape = RoundedCornerShape(6.dp))
+                    ShimmerBox(modifier = Modifier.width(72.dp).height(15.dp), shape = RoundedCornerShape(6.dp))
+                }
+                val widths = listOf(0.64f to 0.40f, 0.56f to 0.36f, 0.72f to 0.42f, 0.60f to 0.34f, 0.66f to 0.38f)
+                widths.forEach { (t, s) -> SongRowSkeletonItem(titleFraction = t, subtitleFraction = s) }
             }
-            val widths = listOf(0.64f to 0.40f, 0.56f to 0.36f, 0.72f to 0.42f, 0.60f to 0.34f, 0.66f to 0.38f)
-            widths.forEach { (t, s) -> SongRowSkeletonItem(titleFraction = t, subtitleFraction = s) }
-            Spacer(Modifier.height(12.dp))
-            ShelfHeadingSkeleton(titleWidth = 96.dp)
-            Spacer(Modifier.height(4.dp))
-            MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
+            item(key = "art_albums") {
+                CardShelfSkeleton(titleWidth = 96.dp, cardWidth = 148.dp, count = 4)
+            }
         }
     }
 }
@@ -457,30 +546,39 @@ fun ArtistDetailSkeleton(modifier: Modifier = Modifier) {
 @Composable
 fun CollectionDetailSkeleton(modifier: Modifier = Modifier) {
     ShimmerHost(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ShimmerBox(modifier = Modifier.size(188.dp), shape = RoundedCornerShape(16.dp))
-                Spacer(Modifier.height(14.dp))
-                ShimmerBox(modifier = Modifier.width(204.dp).height(24.dp), shape = RoundedCornerShape(7.dp))
-                Spacer(Modifier.height(6.dp))
-                ShimmerBox(modifier = Modifier.width(142.dp).height(14.dp), shape = RoundedCornerShape(6.dp))
-                Spacer(Modifier.height(5.dp))
-                ShimmerBox(modifier = Modifier.width(78.dp).height(12.dp), shape = RoundedCornerShape(6.dp))
-                Spacer(Modifier.height(14.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+        LazyColumn(
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            item(key = "col_hdr") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    ShimmerBox(modifier = Modifier.width(106.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
-                    ShimmerBox(modifier = Modifier.width(98.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
-                    ShimmerBox(modifier = Modifier.width(108.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                    ShimmerBox(modifier = Modifier.size(188.dp), shape = RoundedCornerShape(16.dp))
+                    Spacer(Modifier.height(14.dp))
+                    ShimmerBox(modifier = Modifier.width(204.dp).height(24.dp), shape = RoundedCornerShape(7.dp))
+                    Spacer(Modifier.height(6.dp))
+                    ShimmerBox(modifier = Modifier.width(142.dp).height(14.dp), shape = RoundedCornerShape(6.dp))
+                    Spacer(Modifier.height(5.dp))
+                    ShimmerBox(modifier = Modifier.width(78.dp).height(12.dp), shape = RoundedCornerShape(6.dp))
+                    Spacer(Modifier.height(14.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ShimmerBox(modifier = Modifier.width(106.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                        ShimmerBox(modifier = Modifier.width(98.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                        ShimmerBox(modifier = Modifier.width(108.dp).height(40.dp), shape = RoundedCornerShape(20.dp))
+                    }
                 }
             }
             val widths = listOf(0.68f to 0.42f, 0.54f to 0.36f, 0.74f to 0.46f, 0.60f to 0.38f, 0.66f to 0.40f, 0.58f to 0.34f)
-            widths.forEach { (t, s) -> SongRowSkeletonItem(titleFraction = t, subtitleFraction = s) }
+            items(widths.size) { i ->
+                val (t, s) = widths[i]
+                SongRowSkeletonItem(titleFraction = t, subtitleFraction = s)
+            }
         }
     }
 }
@@ -488,11 +586,13 @@ fun CollectionDetailSkeleton(modifier: Modifier = Modifier) {
 @Composable
 fun GridReleasesSkeleton(modifier: Modifier = Modifier) {
     ShimmerHost(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp),
+        LazyColumn(
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            repeat(3) {
+            items(4) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -559,13 +659,16 @@ fun LibrarySkeleton(modifier: Modifier = Modifier) {
 @Composable
 fun LyricsSkeleton(modifier: Modifier = Modifier) {
     ShimmerHost(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(vertical = 24.dp),
+        LazyColumn(
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            listOf(0.76f, 0.54f, 0.86f, 0.46f, 0.72f, 0.62f, 0.50f, 0.80f).forEach { frac ->
+            val fracs = listOf(0.76f, 0.54f, 0.86f, 0.46f, 0.72f, 0.62f, 0.50f, 0.80f)
+            items(fracs.size) { i ->
                 ShimmerBox(
-                    modifier = Modifier.fillMaxWidth(frac).height(24.dp),
+                    modifier = Modifier.fillMaxWidth(fracs[i]).height(24.dp),
                     shape = RoundedCornerShape(8.dp),
                     translucent = true,
                 )
@@ -576,11 +679,7 @@ fun LyricsSkeleton(modifier: Modifier = Modifier) {
 
 @Composable
 fun PagingShelfSkeleton(modifier: Modifier = Modifier) {
-    ShimmerHost(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            ShelfHeadingSkeleton(titleWidth = 140.dp)
-            Spacer(Modifier.height(4.dp))
-            MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
-        }
+    ShimmerHost(modifier = modifier.fillMaxWidth()) {
+        CardShelfSkeleton(titleWidth = 140.dp, cardWidth = 150.dp, count = 4)
     }
 }

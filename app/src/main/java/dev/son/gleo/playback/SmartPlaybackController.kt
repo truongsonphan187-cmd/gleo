@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.son.gleo.playback
 
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -39,9 +40,12 @@ class SmartPlaybackController(
     private val streams: StreamResolver,
     private val settings: AppSettings,
     private val masteringSink: AudioMasteringSink? = null,
+    private val onInactivityAutoPaused: (() -> Unit)? = null,
+    private val onInactivityCleared: (() -> Unit)? = null,
 ) : Player.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sponsorBlock = SponsorBlockClient()
+    private val inactivityGuard = InactivityGuard()
     private val loudnessMap = ConcurrentHashMap<String, Float>()
     private val mvChecked = ConcurrentHashMap.newKeySet<String>()
 
@@ -50,9 +54,13 @@ class SmartPlaybackController(
     private var monitorJob: Job? = null
     private var mvJob: Job? = null
     private var sleepJob: Job? = null
+    private var inactivityFadeActive = false
 
     private val _sleepTimer = MutableStateFlow(SleepTimerState())
     val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
+
+    private val _inactivityPaused = MutableStateFlow(false)
+    val inactivityPaused: StateFlow<Boolean> = _inactivityPaused.asStateFlow()
 
     private var baseTrackGain = 1.0f
     private var crossfadeOutTrackId: String? = null
@@ -70,12 +78,42 @@ class SmartPlaybackController(
         }
     }
 
+    fun noteUserActivity() {
+        inactivityGuard.noteUserActivity(SystemClock.elapsedRealtime())
+    }
+
+    fun dismissInactivityNotice() {
+        if (_inactivityPaused.value) {
+            _inactivityPaused.value = false
+            onInactivityCleared?.invoke()
+        }
+    }
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (isPlaying) {
+            dismissInactivityNotice()
             if (monitorJob?.isActive != true) startMonitorLoop()
         } else {
+            inactivityGuard.onPlaybackStopped()
             monitorJob?.cancel()
             monitorJob = null
+        }
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+            noteUserActivity()
+            if (playWhenReady) dismissInactivityNotice()
+        }
+    }
+
+    override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int,
+    ) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+            noteUserActivity()
         }
     }
 
@@ -124,6 +162,11 @@ class SmartPlaybackController(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
+            reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+        ) {
+            noteUserActivity()
+        }
         // Sleep timer "End of track" stops cleanly right as the track finishes.
         if (_sleepTimer.value.mode == SleepTimerMode.END_OF_TRACK &&
             reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
@@ -214,6 +257,24 @@ class SmartPlaybackController(
                 if (!player.isPlaying) break
                 val posMs = player.currentPosition
                 val durMs = player.duration
+
+                // 0. YouTube-style 1-hour inactivity auto-pause (0% CPU when paused)
+                if (!inactivityFadeActive && inactivityGuard.onPlayingTick(
+                        nowElapsedMs = SystemClock.elapsedRealtime(),
+                        enabled = settings.current.autoPauseInactive,
+                        sleepTimerActive = _sleepTimer.value.active,
+                    )
+                ) {
+                    inactivityFadeActive = true
+                    try {
+                        fadeOutAndPause()
+                        _inactivityPaused.value = true
+                        onInactivityAutoPaused?.invoke()
+                    } finally {
+                        inactivityFadeActive = false
+                    }
+                    break
+                }
 
                 // 1. SponsorBlock check
                 if (settings.current.sponsorBlockEnabled && activeSegments.isNotEmpty() && durMs > 0L) {

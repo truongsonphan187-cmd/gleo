@@ -35,6 +35,9 @@ object PlaybackBridge {
     private val _sleepTimer = MutableStateFlow(SleepTimerState())
     val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
 
+    private val _inactivityPaused = MutableStateFlow(false)
+    val inactivityPaused: StateFlow<Boolean> = _inactivityPaused.asStateFlow()
+
     private val _recovering = MutableStateFlow(false)
     val recovering: StateFlow<Boolean> = _recovering.asStateFlow()
 
@@ -43,6 +46,10 @@ object PlaybackBridge {
 
     fun updateSleepTimer(state: SleepTimerState) {
         _sleepTimer.value = state
+    }
+
+    fun setInactivityPaused(paused: Boolean) {
+        _inactivityPaused.value = paused
     }
 
     fun setRecovering(active: Boolean) {
