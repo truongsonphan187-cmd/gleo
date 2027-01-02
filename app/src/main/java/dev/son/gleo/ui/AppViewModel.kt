@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.son.gleo.GleoApp
 import dev.son.gleo.api.SearchFilter
+import dev.son.gleo.api.TasteSignals
 import dev.son.gleo.auth.Session
 import dev.son.gleo.model.*
 import dev.son.gleo.update.ReleaseInfo
@@ -327,7 +328,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         exploreLoading = true
         exploreError = false
         viewModelScope.launch {
-            val res = runCatching { api.exploreFeed() }
+            val persisted = withContext(Dispatchers.IO) { runCatching { app.queuePersistence.load() }.getOrNull() }
+            val localSignals = TasteSignals(
+                historyTracks = detailHistory,
+                subscribedArtists = subscribedArtists,
+                homeShelves = homePage?.shelves.orEmpty(),
+                queueTracks = persisted?.tracks.orEmpty(),
+                currentTrack = persisted?.tracks?.getOrNull(persisted.index),
+                offlineTracks = offline.state.value.tracks,
+                recentSearches = searchHistory.current,
+            )
+            val res = runCatching { api.exploreFeed(localSignals = localSignals) }
             exploreLoading = false
             res.onSuccess { feed ->
                 exploreFeed = feed

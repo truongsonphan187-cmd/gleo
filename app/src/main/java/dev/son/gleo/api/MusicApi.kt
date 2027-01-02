@@ -66,18 +66,24 @@ class MusicApi(val client: InnerTubeClient) {
     }
 
     /**
-     * Fetches the Explore feed organically weaving ~40% regional music for the user's
-     * detected Google account / region country with ~60% global discovery across Charts,
-     * Top Artists, and Top Songs, while retaining clean regional & global pools for instant
-     * one-tap scope filtering.
+     * Fetches the taste-aware Explore feed:
+     * 1. Infers a lightweight [TasteProfile] from the user's Google account (History, Liked Songs,
+     *    Subscribed Artists, Home shelves) and on-device signals (Queue, Offline, Recent Searches).
+     * 2. Replaces noisy raw ZZ (Bollywood-skewed) global charts with markets matching the user's
+     *    actual taste (e.g., GB/US international pop, KR for K-Pop, JP for J-Pop, IN only if listened),
+     *    paired with Google's own "Fans might also like" similar artists and fresh Radio discoveries.
+     * 3. Organically weaves ~40% regional music with ~60% taste-matched international discovery
+     *    across Charts, Top Artists, and Top Songs while retaining instant All / Country / Global pools.
      */
-    suspend fun exploreFeed(auth: Boolean = client.isSignedIn()): ExploreFeed = coroutineScope {
+    suspend fun exploreFeed(
+        auth: Boolean = client.isSignedIn(),
+        localSignals: TasteSignals = TasteSignals(),
+    ): ExploreFeed = coroutineScope {
         val country = async(Dispatchers.IO) { client.resolveCountryCode() }.await()
+
+        // Wave 1: Parallel fetch of local charts, signed-in Explore/Moods, and account taste signals
         val localChartsDef = async(Dispatchers.IO) {
             runCatching { charts(countryCode = country, auth = auth) }.getOrNull() ?: ChartsData()
-        }
-        val globalChartsDef = async(Dispatchers.IO) {
-            runCatching { charts(countryCode = "ZZ", auth = false) }.getOrNull() ?: ChartsData()
         }
         val exploreShelvesDef = async(Dispatchers.IO) {
             runCatching {
@@ -88,11 +94,100 @@ class MusicApi(val client: InnerTubeClient) {
         val moodsDef = async(Dispatchers.IO) {
             runCatching { moods(auth = auth) }.getOrDefault(emptyList())
         }
+        val historyDef = async(Dispatchers.IO) {
+            when {
+                localSignals.historyTracks.isNotEmpty() -> localSignals.historyTracks
+                auth -> runCatching { history().take(35) }.getOrDefault(emptyList())
+                else -> emptyList()
+            }
+        }
+        val likesDef = async(Dispatchers.IO) {
+            when {
+                localSignals.likedTracks.isNotEmpty() -> localSignals.likedTracks
+                auth -> runCatching { likedSongs(limit = 40).tracks }.getOrDefault(emptyList())
+                else -> emptyList()
+            }
+        }
+        val subsDef = async(Dispatchers.IO) {
+            when {
+                localSignals.subscribedArtists.isNotEmpty() -> localSignals.subscribedArtists
+                auth -> runCatching { subscribedArtists().take(40) }.getOrDefault(emptyList())
+                else -> emptyList()
+            }
+        }
 
         val localChartsData = localChartsDef.await()
-        val globalChartsData = globalChartsDef.await()
         val exploreShelves = exploreShelvesDef.await()
-        val moodList = moodsDef.await()
+        val rawMoods = moodsDef.await()
+
+        val signals = localSignals.copy(
+            accountCountry = country,
+            historyTracks = historyDef.await(),
+            likedTracks = likesDef.await(),
+            subscribedArtists = subsDef.await(),
+        )
+        val profile = TasteProfile.analyze(signals)
+
+        // Optional lightweight search-artist seed fallback for guests who searched an artist without playing
+        val fallbackSearchArtistDef = async(Dispatchers.IO) {
+            if (profile.seedLocalArtistId != null || profile.seedIntlArtistId != null) null
+            else signals.recentSearches.firstOrNull()?.let { q ->
+                runCatching {
+                    val lead = searchLead(q, auth = auth)
+                    val topArtist = (lead.top?.target as? MediaTarget.Artist)?.let { it.id to lead.top.title }
+                    topArtist ?: lead.artists.firstOrNull()?.let { c ->
+                        (c.target as? MediaTarget.Artist)?.id?.let { it to c.title }
+                    }
+                }.getOrNull()
+            }
+        }
+
+        // Wave 2: Parallel fetch of taste-matched international charts, genre charts,
+        // Google "Fans might also like" similar artists, and fresh Google Radio discovery tracks
+        val primaryIntlCountry = profile.preferredIntlCountries.firstOrNull() ?: if (country == "GB") "US" else "GB"
+        val secondaryIntlCountry = profile.preferredIntlCountries.getOrNull(1)
+
+        val primaryIntlChartsDef = async(Dispatchers.IO) {
+            runCatching { charts(countryCode = primaryIntlCountry, auth = false) }.getOrNull() ?: ChartsData()
+        }
+        val secondaryIntlChartsDef = async(Dispatchers.IO) {
+            if (secondaryIntlCountry != null && secondaryIntlCountry != primaryIntlCountry && secondaryIntlCountry != country) {
+                runCatching { charts(countryCode = secondaryIntlCountry, auth = false) }.getOrNull() ?: ChartsData()
+            } else {
+                ChartsData()
+            }
+        }
+        val genreChartsSourceDef = async(Dispatchers.IO) {
+            if (country == "US" || primaryIntlCountry == "US" || secondaryIntlCountry == "US") null
+            else runCatching { charts(countryCode = "US", auth = false) }.getOrNull()
+        }
+
+        val fallbackSearchArtist = fallbackSearchArtistDef.await()
+        val effectiveSeedLocalArtist = profile.seedLocalArtistId
+            ?: fallbackSearchArtist?.takeIf { TasteProfile.isLikelyLocal(it.second, country) }?.first
+        val effectiveSeedIntlArtist = profile.seedIntlArtistId
+            ?: fallbackSearchArtist?.takeIf { !TasteProfile.isLikelyLocal(it.second, country) }?.first
+
+        val localSimilarArtistsDef = async(Dispatchers.IO) {
+            effectiveSeedLocalArtist?.let { id ->
+                runCatching { artist(id, auth = auth).similar }.getOrDefault(emptyList())
+            }.orEmpty()
+        }
+        val intlSimilarArtistsDef = async(Dispatchers.IO) {
+            effectiveSeedIntlArtist?.let { id ->
+                runCatching { artist(id, auth = auth).similar }.getOrDefault(emptyList())
+            }.orEmpty()
+        }
+        val localRadioDef = async(Dispatchers.IO) {
+            profile.seedLocalTrackId?.let { vid ->
+                runCatching { radio(vid, auth = auth, limit = 20) }.getOrDefault(emptyList())
+            }.orEmpty()
+        }
+        val intlRadioDef = async(Dispatchers.IO) {
+            profile.seedIntlTrackId?.let { vid ->
+                runCatching { radio(vid, auth = auth, limit = 20) }.getOrDefault(emptyList())
+            }.orEmpty()
+        }
 
         val exploreTrending = exploreShelves.firstOrNull { it.isSongs }?.songs.orEmpty()
         val releaseCardsDef = async(Dispatchers.IO) {
@@ -104,62 +199,157 @@ class MusicApi(val client: InnerTubeClient) {
             }
         }
 
-        // Fetch local & global top chart playlists in parallel when inline topTracks are absent
+        val primaryIntlCharts = primaryIntlChartsDef.await()
+        val secondaryIntlCharts = secondaryIntlChartsDef.await()
+        val usGenreSource = genreChartsSourceDef.await() ?: when {
+            country == "US" -> localChartsData
+            primaryIntlCountry == "US" -> primaryIntlCharts
+            secondaryIntlCountry == "US" -> secondaryIntlCharts
+            else -> null
+        }
+
+        // Fetch local & primary international top chart playlists in parallel when inline topTracks are absent
         val localPlTracksDef = async(Dispatchers.IO) {
             if (localChartsData.topTracks.size >= 15) emptyList()
             else pickPreferredChartPlaylistId(localChartsData.playlists)?.let { plId ->
                 runCatching { playlist(plId, auth = false, limit = 40).tracks }.getOrDefault(emptyList())
             }.orEmpty()
         }
-        val globalPlTracksDef = async(Dispatchers.IO) {
-            if (globalChartsData.topTracks.size >= 20) emptyList()
-            else pickPreferredChartPlaylistId(globalChartsData.playlists)?.let { plId ->
+        val intlPlTracksDef = async(Dispatchers.IO) {
+            if (primaryIntlCharts.topTracks.size >= 20) emptyList()
+            else pickPreferredChartPlaylistId(primaryIntlCharts.playlists)?.let { plId ->
                 runCatching { playlist(plId, auth = false, limit = 40).tracks }.getOrDefault(emptyList())
             }.orEmpty()
         }
 
-        val rawLocalTracks = buildList {
-            addAll(localChartsData.topTracks)
-            addAll(localPlTracksDef.await())
-            if (size < 15) addAll(exploreTrending)
-        }
-        val localTracks = filterCleanChartTracks(dedupeTracksByTitle(rawLocalTracks))
-
-        val rawGlobalTracks = buildList {
-            addAll(globalChartsData.topTracks)
-            addAll(globalPlTracksDef.await())
-        }
-        val globalTracks = filterCleanChartTracks(dedupeTracksByTitle(rawGlobalTracks))
-
-        val sortedLocalPlaylists = sortChartPlaylists(localChartsData.playlists)
-        val sortedGlobalPlaylists = sortChartPlaylists(globalChartsData.playlists)
-        val localArtistsList = localChartsData.topArtists.take(20)
-        val globalArtistsList = globalChartsData.topArtists.take(20)
-
         val daySeed = currentDaySeed()
+
+        // ---- 1. Charts (Local + Taste-matched International + Matching Genre Charts) ----
+        val sortedLocalPlaylists = sortChartPlaylists(localChartsData.playlists)
+        val matchingGenreCharts = TasteProfile.selectMatchingGenreCharts(
+            usGenreSource?.genrePlaylists.orEmpty(),
+            profile,
+            limit = 2,
+        )
+        val rawIntlPlaylists = buildList {
+            addAll(sortChartPlaylists(primaryIntlCharts.playlists).take(2))
+            if (secondaryIntlCharts.playlists.isNotEmpty()) {
+                addAll(sortChartPlaylists(secondaryIntlCharts.playlists).take(1))
+            }
+            addAll(matchingGenreCharts)
+        }
+        val seenPlIds = HashSet<String>()
+        val intlPlaylists = rawIntlPlaylists.filter { c ->
+            val key = (c.target as? MediaTarget.Playlist)?.id ?: c.title
+            seenPlIds.add(key)
+        }
         val (blendedCharts, _) = organicBlend(
             local = sortedLocalPlaylists,
-            global = sortedGlobalPlaylists,
-            total = sortedLocalPlaylists.size + sortedGlobalPlaylists.size,
+            global = intlPlaylists,
+            total = (sortedLocalPlaylists.size + intlPlaylists.size).coerceAtMost(8),
             localRatio = 0.45,
             seed = daySeed + 1L,
             idOf = { (it.target as? MediaTarget.Playlist)?.id ?: it.title },
         )
+
+        // ---- 2. Top Artists (Google Similar Artists + Taste-Matched Regional & Intl Artists) ----
+        val localSimilarFresh = localSimilarArtistsDef.await()
+            .filter { profile.matchesTasteContent(it.title, it.subtitle) }
+            .sortedBy { card -> if ((card.target as? MediaTarget.Artist)?.id in profile.knownArtistIds) 1 else 0 }
+        val localChartArtistsClean = localChartsData.topArtists
+            .filter { profile.matchesTasteContent(it.title, it.subtitle) }
+        val localArtistsList = organicBlend(
+            local = localSimilarFresh,
+            global = localChartArtistsClean,
+            total = 20,
+            localRatio = if (localSimilarFresh.isNotEmpty()) 0.50 else 0.0,
+            seed = daySeed + 3L,
+            idOf = { (it.target as? MediaTarget.Artist)?.id ?: it.title },
+        ).first
+
+        val intlSimilarFresh = intlSimilarArtistsDef.await()
+            .filter { profile.matchesTasteContent(it.title, it.subtitle) }
+            .sortedBy { card -> if ((card.target as? MediaTarget.Artist)?.id in profile.knownArtistIds) 1 else 0 }
+        val intlChartArtistsRaw = buildList {
+            addAll(primaryIntlCharts.topArtists)
+            addAll(secondaryIntlCharts.topArtists)
+        }.filter { profile.matchesTasteContent(it.title, it.subtitle) }
+        val intlArtistsList = organicBlend(
+            local = intlSimilarFresh,
+            global = intlChartArtistsRaw,
+            total = 20,
+            localRatio = if (intlSimilarFresh.isNotEmpty()) 0.55 else 0.0,
+            seed = daySeed + 4L,
+            idOf = { (it.target as? MediaTarget.Artist)?.id ?: it.title },
+        ).first
+
         val (blendedArtists, _) = organicBlend(
             local = localArtistsList,
-            global = globalArtistsList,
+            global = intlArtistsList,
             total = 20,
             localRatio = 0.40,
             seed = daySeed + 2L,
             idOf = { (it.target as? MediaTarget.Artist)?.id ?: it.title },
         )
+
+        // ---- 3. Top Songs (Fresh Google Radio Discoveries + Clean Local & Taste-Matched Intl Hits) ----
+        val localRadioFresh = localRadioDef.await()
+            .filter { it.id !in profile.knownTrackIds && profile.matchesTasteContent(it.title, it.artistText) }
+        val localChartTracks = filterCleanChartTracks(
+            dedupeTracksByTitle(
+                buildList {
+                    addAll(localChartsData.topTracks)
+                    addAll(localPlTracksDef.await())
+                    if (size < 15) addAll(exploreTrending)
+                }
+            )
+        ).filter { profile.matchesTasteContent(it.title, it.artistText) }
+        val localTracks = organicBlend(
+            local = localRadioFresh,
+            global = localChartTracks,
+            total = 20,
+            localRatio = if (localRadioFresh.size >= 4) 0.50 else if (localRadioFresh.isNotEmpty()) 0.35 else 0.0,
+            seed = daySeed + 5L,
+            idOf = { it.id },
+            groupKeyOf = { it.artists.firstOrNull()?.name?.trim()?.lowercase(Locale.ROOT)?.ifBlank { null } },
+        ).first
+
+        val intlRadioFresh = intlRadioDef.await()
+            .filter { it.id !in profile.knownTrackIds && profile.matchesTasteContent(it.title, it.artistText) }
+        val intlChartTracks = capHolidayTracks(
+            filterCleanChartTracks(
+                dedupeTracksByTitle(
+                    buildList {
+                        addAll(primaryIntlCharts.topTracks)
+                        addAll(intlPlTracksDef.await())
+                    }
+                )
+            ).filter { profile.matchesTasteContent(it.title, it.artistText) },
+            maxHoliday = 2,
+        )
+        val intlTracks = organicBlend(
+            local = intlRadioFresh,
+            global = intlChartTracks,
+            total = 20,
+            localRatio = if (intlRadioFresh.size >= 4) 0.60 else if (intlRadioFresh.isNotEmpty()) 0.40 else 0.0,
+            seed = daySeed + 6L,
+            idOf = { it.id },
+            groupKeyOf = { it.artists.firstOrNull()?.name?.trim()?.lowercase(Locale.ROOT)?.ifBlank { null } },
+        ).first
+
         val (blendedTracks, localIds) = blendLocalAndGlobalTracks(
             local = localTracks,
-            global = globalTracks,
+            global = intlTracks,
             total = 20,
             localRatio = 0.40,
             seed = daySeed,
         )
+
+        // ---- 4. Clean New Releases & Taste-Prioritized Moods & Genres ----
+        val releases = filterCleanReleaseCards(releaseCardsDef.await())
+            .filter { profile.matchesTasteContent(it.title, it.subtitle) }
+            .take(24)
+        val prioritizedMoods = TasteProfile.prioritizeMoodGroups(rawMoods, profile)
 
         ExploreFeed(
             countryCode = country,
@@ -167,14 +357,14 @@ class MusicApi(val client: InnerTubeClient) {
             artists = blendedArtists,
             topTracks = blendedTracks,
             localCharts = sortedLocalPlaylists,
-            globalCharts = sortedGlobalPlaylists,
+            globalCharts = intlPlaylists,
             localArtists = localArtistsList,
-            globalArtists = globalArtistsList,
+            globalArtists = intlArtistsList,
             localTracks = localTracks.take(20),
-            globalTracks = globalTracks.take(20),
+            globalTracks = intlTracks.take(20),
             localTrackIds = localIds,
-            newReleases = filterCleanReleaseCards(releaseCardsDef.await()).take(24),
-            moodGroups = moodList,
+            newReleases = releases,
+            moodGroups = prioritizedMoods,
         )
     }
 
@@ -1329,18 +1519,33 @@ class MusicApi(val client: InnerTubeClient) {
         internal fun parseCharts(v: JSONObject): ChartsData {
             val top = mutableListOf<Track>()
             val playlists = mutableListOf<Card>()
+            val genrePlaylists = mutableListOf<Card>()
             val artists = mutableListOf<Card>()
             val seenArtists = HashSet<String>()
             val seenPlaylists = HashSet<String>()
             for (sec in browseSections(v).objects()) {
-                val items = sec.obj("musicCarouselShelfRenderer").optJSONArray("contents").objects()
+                val carousel = sec.obj("musicCarouselShelfRenderer")
+                val headerTitle = carousel.obj("header")
+                    .obj("musicCarouselShelfBasicHeaderRenderer")
+                    .obj("title")
+                    .runsText()
+                    .orEmpty()
+                // Skip podcast shows carousels (e.g. "Weekly top podcast shows" in US charts)
+                if (headerTitle.contains("podcast", ignoreCase = true)) continue
+                val isGenreCarousel = headerTitle.equals("Genres", ignoreCase = true) ||
+                    headerTitle.contains("Thể loại", ignoreCase = true)
+                val items = carousel.optJSONArray("contents").objects()
                 for (item in items) {
                     val twoRow = item.optJSONObject("musicTwoRowItemRenderer")
                     if (twoRow != null) {
                         val card = parseTwoRow(twoRow) ?: continue
                         val target = card.target
                         if (target is MediaTarget.Playlist && seenPlaylists.add(target.id)) {
-                            playlists.add(card)
+                            if (isGenreCarousel || card.title.startsWith("Top 50", ignoreCase = true)) {
+                                genrePlaylists.add(card)
+                            } else {
+                                playlists.add(card)
+                            }
                         } else if (target is MediaTarget.Artist && seenArtists.add(target.id)) {
                             artists.add(card)
                         }
@@ -1357,26 +1562,46 @@ class MusicApi(val client: InnerTubeClient) {
                     }
                 }
             }
-            return ChartsData(topTracks = top, playlists = playlists, topArtists = artists)
+            return ChartsData(
+                topTracks = top,
+                playlists = playlists,
+                genrePlaylists = genrePlaylists,
+                topArtists = artists,
+            )
         }
 
         private fun pickPreferredChartPlaylistId(playlists: List<Card>): String? {
             val targets = playlists.mapNotNull { c -> (c.target as? MediaTarget.Playlist)?.let { c.title to it.id } }
             if (targets.isEmpty()) return null
-            // Prefer "Top 100" chart first (most representative mainstream songs), then "Daily Top", then first available
-            return targets.firstOrNull { it.first.contains("Top 100", ignoreCase = true) }?.second
+            // Prefer "Top 100 Music Videos/Songs" over "Top 100 Live Performances"
+            return targets.firstOrNull {
+                it.first.contains("Top 100", ignoreCase = true) && !it.first.contains("Live", ignoreCase = true)
+            }?.second
                 ?: targets.firstOrNull { it.first.contains("Daily Top", ignoreCase = true) }?.second
+                ?: targets.firstOrNull { it.first.contains("Trending", ignoreCase = true) }?.second
                 ?: targets.first().second
         }
 
         private fun sortChartPlaylists(playlists: List<Card>): List<Card> {
             fun priority(title: String): Int = when {
-                title.contains("Top 100", ignoreCase = true) -> 0
+                title.contains("Top 100", ignoreCase = true) && !title.contains("Live", ignoreCase = true) -> 0
                 title.contains("Trending", ignoreCase = true) -> 1
                 title.contains("Daily Top", ignoreCase = true) -> 2
+                title.contains("Live", ignoreCase = true) -> 4
                 else -> 3
             }
             return playlists.sortedBy { priority(it.title) }
+        }
+
+        internal fun capHolidayTracks(tracks: List<Track>, maxHoliday: Int = 2): List<Track> {
+            if (tracks.isEmpty()) return tracks
+            val nonHoliday = tracks.filterNot { TasteProfile.isHolidayTrack(it.title) }
+            if (nonHoliday.size < 6) return tracks
+            var holidayCount = 0
+            return tracks.filter { t ->
+                if (!TasteProfile.isHolidayTrack(t.title)) true
+                else (++holidayCount) <= maxHoliday
+            }
         }
 
         internal fun filterCleanChartTracks(tracks: List<Track>): List<Track> {

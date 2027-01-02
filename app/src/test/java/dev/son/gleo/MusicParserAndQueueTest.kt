@@ -3,10 +3,15 @@ package dev.son.gleo
 
 import dev.son.gleo.api.InnerTubeClient
 import dev.son.gleo.api.MusicApi
+import dev.son.gleo.api.TasteGenre
+import dev.son.gleo.api.TasteProfile
+import dev.son.gleo.api.TasteSignals
 import dev.son.gleo.auth.InMemorySessionStore
 import dev.son.gleo.model.Card
 import dev.son.gleo.model.Link
 import dev.son.gleo.model.MediaTarget
+import dev.son.gleo.model.Mood
+import dev.son.gleo.model.MoodGroup
 import dev.son.gleo.model.Track
 import dev.son.gleo.playback.InactivityGuard
 import dev.son.gleo.playback.PersistedQueue
@@ -334,6 +339,110 @@ class MusicParserAndQueueTest {
         )
         assertEquals(5, chartsBlended.size)
         assertEquals(listOf(true, false, true, false, true), chartsBlended.map { (it.target as MediaTarget.Playlist).id in localChartIds })
+    }
+
+    @Test
+    fun tasteProfileInfersMarketsGenresSeedsAndFiltersUnrelatedNoise() {
+        // 1. Vietnamese + US-UK R&B/Pop listener (never listened to Indian music)
+        val vnPopProfile = TasteProfile.analyze(
+            TasteSignals(
+                accountCountry = "VN",
+                historyTracks = listOf(
+                    Track("mj_1", "Billie Jean", listOf(Link("Michael Jackson", id = "UCmj"))),
+                    Track("vn_1", "Chạy Ngay Đi", listOf(Link("Sơn Tùng M-TP", id = "UCst"))),
+                    Track("wk_1", "Blinding Lights", listOf(Link("The Weeknd", id = "UCwk"))),
+                ),
+                recentSearches = listOf("michael jackson"),
+            )
+        )
+        assertEquals("VN", vnPopProfile.accountCountry)
+        assertTrue("Expected GB/US mainstream intl, not IN/ZZ", vnPopProfile.preferredIntlCountries.first() in setOf("GB", "US"))
+        assertFalse("Must never suggest IN when user has zero Indian listening", "IN" in vnPopProfile.preferredIntlCountries)
+        assertEquals("vn_1", vnPopProfile.seedLocalTrackId)
+        assertEquals("mj_1", vnPopProfile.seedIntlTrackId)
+        assertEquals("UCst", vnPopProfile.seedLocalArtistId)
+        assertEquals("UCmj", vnPopProfile.seedIntlArtistId)
+        assertTrue(TasteGenre.RNB_SOUL in vnPopProfile.preferredGenres)
+        assertFalse(vnPopProfile.matchesTasteContent("Alka Yagnik", "2.39M subscribers"))
+        assertFalse(vnPopProfile.matchesTasteContent("Arijit Singh", "6.68M subscribers"))
+        assertFalse(vnPopProfile.matchesTasteContent("SPIRIT Pre-Teaser (Telugu)", "T-Series Telugu"))
+        assertTrue(vnPopProfile.matchesTasteContent("Prince", "1.2M subscribers"))
+        assertTrue(vnPopProfile.matchesTasteContent("Quốc Thiên", "382K subscribers"))
+
+        // Matching genre charts & mood prioritization
+        val genreCards = listOf(
+            Card("Top 50 Country & Americana Music Videos United States", "", "", MediaTarget.Playlist("p1")),
+            Card("Top 50 Pop Music Videos United States", "", "", MediaTarget.Playlist("p2")),
+            Card("Top 50 Hard Rock & Metal Music Videos United States", "", "", MediaTarget.Playlist("p3")),
+        )
+        val pickedGenres = TasteProfile.selectMatchingGenreCharts(genreCards, vnPopProfile, limit = 2)
+        assertEquals(listOf("Top 50 Pop Music Videos United States"), pickedGenres.map { it.title })
+
+        val moods = listOf(
+            MoodGroup(
+                "Genres",
+                listOf(
+                    Mood("Country", "p_c"),
+                    Mood("Metal", "p_m"),
+                    Mood("R&B & Soul", "p_rnb"),
+                    Mood("Pop", "p_pop"),
+                )
+            )
+        )
+        val prioritized = TasteProfile.prioritizeMoodGroups(moods, vnPopProfile).first().moods.map { it.title }
+        assertTrue("R&B & Soul or Pop should float to top, got $prioritized", prioritized.first() in setOf("R&B & Soul", "Pop"))
+
+        // 2. Vietnamese + K-Pop listener -> promotes KR to top international market
+        val kpopProfile = TasteProfile.analyze(
+            TasteSignals(
+                accountCountry = "VN",
+                historyTracks = listOf(
+                    Track("kr_1", "Supernova", listOf(Link("aespa", id = "UCae"))),
+                    Track("kr_2", "밤양갱", listOf(Link("BIBI", id = "UCbi"))),
+                    Track("vn_2", "Tìm Em", listOf(Link("Quốc Thiên", id = "UCqt"))),
+                ),
+            )
+        )
+        assertEquals("KR", kpopProfile.preferredIntlCountries.first())
+        assertTrue(TasteGenre.KPOP in kpopProfile.preferredGenres)
+        assertFalse(kpopProfile.matchesTasteContent("Alka Yagnik"))
+
+        // 3. Vietnamese + J-Pop listener -> promotes JP
+        val jpopProfile = TasteProfile.analyze(
+            TasteSignals(
+                accountCountry = "VN",
+                historyTracks = listOf(
+                    Track("jp_1", "アイドル", listOf(Link("YOASOBI", id = "UCyo"))),
+                    Track("jp_2", "Kick Back", listOf(Link("Kenshi Yonezu", id = "UCky"))),
+                ),
+            )
+        )
+        assertEquals("JP", jpopProfile.preferredIntlCountries.first())
+        assertTrue(TasteGenre.JPOP in jpopProfile.preferredGenres)
+
+        // 4. Genuine Bollywood listener -> welcomes Indian music naturally
+        val bollywoodProfile = TasteProfile.analyze(
+            TasteSignals(
+                accountCountry = "VN",
+                historyTracks = listOf(
+                    Track("in_1", "Tum Hi Ho", listOf(Link("Arijit Singh", id = "UCar"))),
+                    Track("in_2", "केसरिया", listOf(Link("Pritam", id = "UCpr"))),
+                ),
+            )
+        )
+        assertEquals("IN", bollywoodProfile.preferredIntlCountries.first())
+        assertTrue(bollywoodProfile.matchesTasteContent("Arijit Singh"))
+
+        // 5. Holiday track capping prevents seasonal floods while keeping normal tracks intact
+        val mixedSeasonal = listOf(
+            Track("h1", "Last Christmas", listOf(Link("Wham!"))),
+            Track("h2", "All I Want for Christmas Is You", listOf(Link("Mariah Carey"))),
+            Track("h3", "Merry Christmas Everyone", listOf(Link("Shakin' Stevens"))),
+            Track("h4", "Rockin' Around The Christmas Tree", listOf(Link("Brenda Lee"))),
+        ) + (1..8).map { i -> Track("n$i", "Regular Hit $i", listOf(Link("Pop Artist $i"))) }
+        val capped = MusicApi.capHolidayTracks(mixedSeasonal, maxHoliday = 2)
+        assertEquals(10, capped.size)
+        assertEquals(2, capped.count { TasteProfile.isHolidayTrack(it.title) })
     }
 
     @Test

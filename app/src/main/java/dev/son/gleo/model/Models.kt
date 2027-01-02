@@ -227,6 +227,7 @@ data class MoodPage(
 data class ChartsData(
     val topTracks: List<Track> = emptyList(),
     val playlists: List<Card> = emptyList(),
+    val genrePlaylists: List<Card> = emptyList(),
     val topArtists: List<Card> = emptyList(),
 )
 
