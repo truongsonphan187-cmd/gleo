@@ -4,6 +4,7 @@ package dev.son.gleo
 import dev.son.gleo.api.InnerTubeClient
 import dev.son.gleo.api.MusicApi
 import dev.son.gleo.auth.InMemorySessionStore
+import dev.son.gleo.model.Card
 import dev.son.gleo.model.Link
 import dev.son.gleo.model.MediaTarget
 import dev.son.gleo.model.Track
@@ -261,21 +262,78 @@ class MusicParserAndQueueTest {
     }
 
     @Test
-    fun exploreCountryDetectionAnd4060BlendInterleavesCleanly() {
+    fun exploreCountryDetectionAndOrganicBlendAvoidsClumpingAndDuplicates() {
         assertEquals("VN", InnerTubeClient.extractCountryFromHtml("""{"GL":"VN","HL":"en"}"""))
         assertEquals("KR", InnerTubeClient.extractCountryFromHtml("""{"INNERTUBE_CONTEXT_GL":"kr"}"""))
         assertNull(InnerTubeClient.normalizeCountryCode("ZZ"))
 
-        val local = (1..12).map { i -> Track("vn_$i", "Vietnam Hit $i", listOf(Link("V-Artist $i"))) }
-        val global = listOf(Track("vn_1", "Vietnam Hit 1", listOf(Link("V-Artist 1")))) +
+        // Include duplicate artists in local to test artist-spacing lookahead, plus cross-pool overlap vn_1
+        val local = listOf(
+            Track("vn_1", "Vietnam Hit 1", listOf(Link("Artist A"))),
+            Track("vn_2", "Vietnam Hit 2", listOf(Link("Artist A"))), // same artist back-to-back in raw chart
+            Track("vn_3", "Vietnam Hit 3", listOf(Link("Artist B"))),
+            Track("vn_4", "Vietnam Hit 4", listOf(Link("Artist C"))),
+            Track("vn_5", "Vietnam Hit 5", listOf(Link("Artist D"))),
+            Track("vn_6", "Vietnam Hit 6", listOf(Link("Artist E"))),
+            Track("vn_7", "Vietnam Hit 7", listOf(Link("Artist F"))),
+            Track("vn_8", "Vietnam Hit 8", listOf(Link("Artist G"))),
+            Track("vn_9", "Vietnam Hit 9", listOf(Link("Artist H"))),
+        )
+        val global = listOf(Track("vn_1", "Vietnam Hit 1", listOf(Link("Artist A")))) +
             (1..15).map { i -> Track("gl_$i", "Global Hit $i", listOf(Link("G-Artist $i"))) }
 
-        val (blended, localIds) = MusicApi.blendLocalAndGlobalTracks(local, global, total = 20, localRatio = 0.40)
-        assertEquals(20, blended.size)
-        assertEquals(8, localIds.size) // Exact 40% spotlight for account country!
-        assertEquals(20, blended.map { it.id }.toSet().size) // Zero duplicates even when vn_1 is in both
-        // Verify 2 Local : 3 Global repeating interleave pattern
-        assertEquals(listOf("vn_1", "vn_2", "gl_1", "gl_2", "gl_3", "vn_3", "vn_4"), blended.take(7).map { it.id })
+        for (seed in 0L..5L) {
+            val (blended, localIds) = MusicApi.blendLocalAndGlobalTracks(
+                local = local,
+                global = global,
+                total = 20,
+                localRatio = 0.40,
+                seed = seed,
+            )
+            assertEquals("size for seed=$seed", 20, blended.size)
+            assertEquals("exact 40% local count for seed=$seed", 8, localIds.size)
+            assertEquals("no duplicates for seed=$seed", 20, blended.map { it.id }.toSet().size)
+
+            // Anti-clumping: NEVER 2 local tracks back-to-back, NEVER 3+ global tracks back-to-back!
+            var localStreak = 0
+            var globalStreak = 0
+            for (t in blended) {
+                if (t.id in localIds) {
+                    localStreak++
+                    globalStreak = 0
+                    assertTrue("local must not clump for seed=$seed: ${blended.map { it.id }}", localStreak <= 1)
+                } else {
+                    globalStreak++
+                    localStreak = 0
+                    assertTrue("global must not clump >=3 for seed=$seed: ${blended.map { it.id }}", globalStreak <= 2)
+                }
+            }
+
+            // Every 5-track viewport window contains natural mix (1..3 local, never 0 or 4+)
+            for (w in 0 until 20 step 5) {
+                val localsInWindow = blended.subList(w, w + 5).count { it.id in localIds }
+                assertTrue("window $w must feel balanced (got $localsInWindow)", localsInWindow in 1..3)
+            }
+
+            // Artist spacing: Artist A's two tracks must not be placed consecutively or within 3 slots
+            val aPositions = blended.mapIndexedNotNull { idx, t -> if (t.artists.first().name == "Artist A") idx else null }
+            assertEquals(2, aPositions.size)
+            assertTrue("same artist should be spaced apart (positions=$aPositions)", aPositions[1] - aPositions[0] >= 4)
+        }
+
+        // Charts carousel blend (3 local + 2 global) alternates smoothly with zero clumping
+        val localCards = (1..3).map { Card("VN Chart $it", "", "", MediaTarget.Playlist("vl_vn_$it")) }
+        val globalCards = (1..2).map { Card("Global Chart $it", "", "", MediaTarget.Playlist("vl_gl_$it")) }
+        val (chartsBlended, localChartIds) = MusicApi.organicBlend(
+            local = localCards,
+            global = globalCards,
+            total = 5,
+            localRatio = 0.45,
+            seed = 1L,
+            idOf = { (it.target as MediaTarget.Playlist).id },
+        )
+        assertEquals(5, chartsBlended.size)
+        assertEquals(listOf(true, false, true, false, true), chartsBlended.map { (it.target as MediaTarget.Playlist).id in localChartIds })
     }
 
     @Test

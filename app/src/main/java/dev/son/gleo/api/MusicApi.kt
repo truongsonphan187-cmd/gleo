@@ -66,9 +66,10 @@ class MusicApi(val client: InnerTubeClient) {
     }
 
     /**
-     * Fetches the upgraded Explore feed balancing ~40% spotlight for the user's detected
-     * Google account / region country (local charts, local top artists, and 40% local top songs)
-     * with ~60% global discovery (global hits, new releases, global charts, and moods & genres).
+     * Fetches the Explore feed organically weaving ~40% regional music for the user's
+     * detected Google account / region country with ~60% global discovery across Charts,
+     * Top Artists, and Top Songs, while retaining clean regional & global pools for instant
+     * one-tap scope filtering.
      */
     suspend fun exploreFeed(auth: Boolean = client.isSignedIn()): ExploreFeed = coroutineScope {
         val country = async(Dispatchers.IO) { client.resolveCountryCode() }.await()
@@ -88,8 +89,8 @@ class MusicApi(val client: InnerTubeClient) {
             runCatching { moods(auth = auth) }.getOrDefault(emptyList())
         }
 
-        val localCharts = localChartsDef.await()
-        val globalCharts = globalChartsDef.await()
+        val localChartsData = localChartsDef.await()
+        val globalChartsData = globalChartsDef.await()
         val exploreShelves = exploreShelvesDef.await()
         val moodList = moodsDef.await()
 
@@ -105,46 +106,74 @@ class MusicApi(val client: InnerTubeClient) {
 
         // Fetch local & global top chart playlists in parallel when inline topTracks are absent
         val localPlTracksDef = async(Dispatchers.IO) {
-            if (localCharts.topTracks.size >= 15) emptyList()
-            else pickPreferredChartPlaylistId(localCharts.playlists)?.let { plId ->
+            if (localChartsData.topTracks.size >= 15) emptyList()
+            else pickPreferredChartPlaylistId(localChartsData.playlists)?.let { plId ->
                 runCatching { playlist(plId, auth = false, limit = 40).tracks }.getOrDefault(emptyList())
             }.orEmpty()
         }
         val globalPlTracksDef = async(Dispatchers.IO) {
-            if (globalCharts.topTracks.size >= 20) emptyList()
-            else pickPreferredChartPlaylistId(globalCharts.playlists)?.let { plId ->
+            if (globalChartsData.topTracks.size >= 20) emptyList()
+            else pickPreferredChartPlaylistId(globalChartsData.playlists)?.let { plId ->
                 runCatching { playlist(plId, auth = false, limit = 40).tracks }.getOrDefault(emptyList())
             }.orEmpty()
         }
 
         val rawLocalTracks = buildList {
-            addAll(localCharts.topTracks)
+            addAll(localChartsData.topTracks)
             addAll(localPlTracksDef.await())
             if (size < 15) addAll(exploreTrending)
         }
         val localTracks = filterCleanChartTracks(dedupeTracksByTitle(rawLocalTracks))
 
         val rawGlobalTracks = buildList {
-            addAll(globalCharts.topTracks)
+            addAll(globalChartsData.topTracks)
             addAll(globalPlTracksDef.await())
         }
         val globalTracks = filterCleanChartTracks(dedupeTracksByTitle(rawGlobalTracks))
 
-        val (blended, localIds) = blendLocalAndGlobalTracks(
+        val sortedLocalPlaylists = sortChartPlaylists(localChartsData.playlists)
+        val sortedGlobalPlaylists = sortChartPlaylists(globalChartsData.playlists)
+        val localArtistsList = localChartsData.topArtists.take(20)
+        val globalArtistsList = globalChartsData.topArtists.take(20)
+
+        val daySeed = currentDaySeed()
+        val (blendedCharts, _) = organicBlend(
+            local = sortedLocalPlaylists,
+            global = sortedGlobalPlaylists,
+            total = sortedLocalPlaylists.size + sortedGlobalPlaylists.size,
+            localRatio = 0.45,
+            seed = daySeed + 1L,
+            idOf = { (it.target as? MediaTarget.Playlist)?.id ?: it.title },
+        )
+        val (blendedArtists, _) = organicBlend(
+            local = localArtistsList,
+            global = globalArtistsList,
+            total = 20,
+            localRatio = 0.40,
+            seed = daySeed + 2L,
+            idOf = { (it.target as? MediaTarget.Artist)?.id ?: it.title },
+        )
+        val (blendedTracks, localIds) = blendLocalAndGlobalTracks(
             local = localTracks,
             global = globalTracks,
             total = 20,
             localRatio = 0.40,
+            seed = daySeed,
         )
 
         ExploreFeed(
             countryCode = country,
-            localPlaylists = localCharts.playlists,
-            localArtists = localCharts.topArtists.take(20),
-            blendedTopTracks = blended,
+            charts = blendedCharts,
+            artists = blendedArtists,
+            topTracks = blendedTracks,
+            localCharts = sortedLocalPlaylists,
+            globalCharts = sortedGlobalPlaylists,
+            localArtists = localArtistsList,
+            globalArtists = globalArtistsList,
+            localTracks = localTracks.take(20),
+            globalTracks = globalTracks.take(20),
             localTrackIds = localIds,
-            newReleases = releaseCardsDef.await().take(24),
-            globalPlaylists = globalCharts.playlists,
+            newReleases = filterCleanReleaseCards(releaseCardsDef.await()).take(24),
             moodGroups = moodList,
         )
     }
@@ -1340,6 +1369,16 @@ class MusicApi(val client: InnerTubeClient) {
                 ?: targets.first().second
         }
 
+        private fun sortChartPlaylists(playlists: List<Card>): List<Card> {
+            fun priority(title: String): Int = when {
+                title.contains("Top 100", ignoreCase = true) -> 0
+                title.contains("Trending", ignoreCase = true) -> 1
+                title.contains("Daily Top", ignoreCase = true) -> 2
+                else -> 3
+            }
+            return playlists.sortedBy { priority(it.title) }
+        }
+
         internal fun filterCleanChartTracks(tracks: List<Track>): List<Track> {
             val clean = tracks.filterNot { t ->
                 val title = t.title
@@ -1347,56 +1386,148 @@ class MusicApi(val client: InnerTubeClient) {
                     title.contains("[Nhạc chế]", ignoreCase = true) ||
                     title.contains(" AI ", ignoreCase = true) ||
                     title.endsWith(" AI", ignoreCase = true) ||
+                    title.contains("NHẠC LỘN XỘN", ignoreCase = true) ||
+                    title.contains("SIÊU PEAK", ignoreCase = true) ||
                     title.contains("CỰC CUỐN", ignoreCase = true) ||
                     title.contains("Nghe Đi Nghe Lại", ignoreCase = true)
             }
             return if (clean.size >= 8) clean else tracks
         }
 
+        internal fun filterCleanReleaseCards(cards: List<Card>): List<Card> {
+            val clean = cards.filterNot { c ->
+                val title = c.title
+                title.length > 80 ||
+                    title.contains(" AI ", ignoreCase = true) ||
+                    title.endsWith(" AI", ignoreCase = true) ||
+                    title.contains("CỰC CUỐN", ignoreCase = true) ||
+                    title.contains("Nghe Đi Nghe Lại", ignoreCase = true) ||
+                    title.any { ch -> ch == '\uD83C' || ch == '\uD83D' || ch == '\uD83E' || ch == '\u2600' || ch == '\u2728' }
+            }
+            return if (clean.size >= 6) clean else cards
+        }
+
+        private fun currentDaySeed(): Long = System.currentTimeMillis() / 86_400_000L
+
         /**
-         * Deterministically blends local-country tracks and global tracks at [localRatio]
-         * (default 40% local / 60% global = pattern 2 Local : 3 Global), deduplicating by track ID
-         * and returning both the ordered list and the set of local track IDs for UI badging.
+         * Smooth, anti-clumping organic interleaver for weaving local-country (~40%) and global (~60%)
+         * items across Charts, Top Artists, and Top Songs.
+         *
+         * Uses continuous deficit error-diffusion with a gentle deterministic daily phase and
+         * lookahead artist/group spacing so local items appear naturally in every viewport window
+         * without clumping back-to-back or isolating global music at the bottom.
          */
+        internal fun <T> organicBlend(
+            local: List<T>,
+            global: List<T>,
+            total: Int,
+            localRatio: Double = 0.40,
+            seed: Long = currentDaySeed(),
+            idOf: (T) -> String,
+            groupKeyOf: (T) -> String? = { null },
+        ): Pair<List<T>, Set<String>> {
+            if (total <= 0) return emptyList<T>() to emptySet()
+            val targetLocal = kotlin.math.round(total * localRatio).toInt().coerceIn(0, total)
+            val targetGlobal = total - targetLocal
+
+            val seen = LinkedHashSet<String>()
+            val localPool = ArrayList<T>(targetLocal)
+            for (item in local) {
+                if (localPool.size >= targetLocal) break
+                if (seen.add(idOf(item))) localPool.add(item)
+            }
+            val globalPool = ArrayList<T>(targetGlobal)
+            for (item in global) {
+                if (globalPool.size >= targetGlobal) break
+                if (seen.add(idOf(item))) globalPool.add(item)
+            }
+            // Top up smoothly if one pool was shorter than its quota
+            for (item in local) {
+                if (localPool.size + globalPool.size >= total) break
+                if (seen.add(idOf(item))) localPool.add(item)
+            }
+            for (item in global) {
+                if (localPool.size + globalPool.size >= total) break
+                if (seen.add(idOf(item))) globalPool.add(item)
+            }
+
+            val localIds = localPool.mapTo(HashSet(), idOf)
+            val outSize = localPool.size + globalPool.size
+            if (outSize == 0) return emptyList<T>() to emptySet()
+
+            val effRatio = localPool.size.toDouble() / outSize.toDouble()
+            val phaseIdx = ((seed % 3L) + 3L) % 3L
+            var deficit = when (phaseIdx) {
+                0L -> 0.65
+                1L -> 0.25
+                else -> 0.45
+            }
+            var localStreak = 0
+            var globalStreak = 0
+            val recentGroups = ArrayDeque<String>()
+
+            fun popDiverse(pool: MutableList<T>): T {
+                if (pool.size <= 1) return pool.removeAt(0)
+                val lookahead = minOf(pool.size, 5)
+                for (idx in 0 until lookahead) {
+                    val key = groupKeyOf(pool[idx])
+                    if (key == null || key !in recentGroups) {
+                        return pool.removeAt(idx)
+                    }
+                }
+                return pool.removeAt(0)
+            }
+
+            val result = ArrayList<T>(outSize)
+            var step = 0
+            while (localPool.isNotEmpty() || globalPool.isNotEmpty()) {
+                val pickLocal = when {
+                    globalPool.isEmpty() -> true
+                    localPool.isEmpty() -> false
+                    localPool.size >= globalPool.size + 1 && localStreak == 0 -> true
+                    localStreak >= 1 && localPool.size <= globalPool.size -> false
+                    globalStreak >= 2 && effRatio >= 0.30 -> true
+                    else -> {
+                        val jitter = (((((seed * 31L + step * 17L) % 9L) + 9L) % 9L) - 4L) * 0.02
+                        (deficit + effRatio + jitter) >= 1.0
+                    }
+                }
+                deficit += effRatio
+                val chosen = if (pickLocal) {
+                    deficit -= 1.0
+                    localStreak++
+                    globalStreak = 0
+                    popDiverse(localPool)
+                } else {
+                    globalStreak++
+                    localStreak = 0
+                    popDiverse(globalPool)
+                }
+                groupKeyOf(chosen)?.let { g ->
+                    recentGroups.addLast(g)
+                    while (recentGroups.size > 3) recentGroups.removeFirst()
+                }
+                result.add(chosen)
+                step++
+            }
+            return result to localIds
+        }
+
         internal fun blendLocalAndGlobalTracks(
             local: List<Track>,
             global: List<Track>,
             total: Int = 20,
             localRatio: Double = 0.40,
-        ): Pair<List<Track>, Set<String>> {
-            if (total <= 0) return emptyList<Track>() to emptySet()
-            val targetLocal = kotlin.math.round(total * localRatio).toInt().coerceIn(0, total)
-            val targetGlobal = total - targetLocal
-
-            val seen = LinkedHashSet<String>()
-            val localPick = ArrayDeque<Track>()
-            for (t in local) {
-                if (localPick.size >= targetLocal) break
-                if (seen.add(t.id)) localPick.addLast(t)
-            }
-            val globalPick = ArrayDeque<Track>()
-            for (t in global) {
-                if (globalPick.size >= targetGlobal) break
-                if (seen.add(t.id)) globalPick.addLast(t)
-            }
-            // Top up if one pool was shorter than its quota
-            for (t in local) {
-                if (localPick.size + globalPick.size >= total) break
-                if (seen.add(t.id)) localPick.addLast(t)
-            }
-            for (t in global) {
-                if (localPick.size + globalPick.size >= total) break
-                if (seen.add(t.id)) globalPick.addLast(t)
-            }
-
-            val localIds = localPick.mapTo(HashSet()) { it.id }
-            val result = ArrayList<Track>(localPick.size + globalPick.size)
-            while (localPick.isNotEmpty() || globalPick.isNotEmpty()) {
-                repeat(2) { localPick.removeFirstOrNull()?.let(result::add) }
-                repeat(3) { globalPick.removeFirstOrNull()?.let(result::add) }
-            }
-            return result to localIds
-        }
+            seed: Long = currentDaySeed(),
+        ): Pair<List<Track>, Set<String>> = organicBlend(
+            local = local,
+            global = global,
+            total = total,
+            localRatio = localRatio,
+            seed = seed,
+            idOf = { it.id },
+            groupKeyOf = { it.artists.firstOrNull()?.name?.trim()?.lowercase(Locale.ROOT)?.ifBlank { null } },
+        )
 
         private fun parseMoods(v: JSONObject): List<MoodGroup> =
             browseSections(v).objects().mapNotNull { sec ->

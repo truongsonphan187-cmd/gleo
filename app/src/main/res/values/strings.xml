@@ -59,14 +59,15 @@
 
     <!-- Home & Explore -->
     <string name="home_empty">Could not load Home feed. Check your connection and tap Retry.</string>
-    <string name="explore_country_spotlight">%1$s spotlight · 40%%</string>
-    <string name="explore_local_charts">Charts in %1$s</string>
-    <string name="explore_local_artists">Top artists in %1$s</string>
-    <string name="explore_blended_mix_subtitle">40%% %1$s · 60%% Global</string>
+    <string name="explore_scope_all">All</string>
+    <string name="explore_scope_global">Global</string>
+    <string name="explore_section_charts">Charts</string>
+    <string name="explore_section_artists">Top artists</string>
     <string name="explore_new_releases">New releases</string>
     <string name="explore_charts">Top songs</string>
-    <string name="explore_global_charts">Global charts</string>
     <string name="explore_moods">Moods &amp; genres</string>
+    <string name="show_more">Show more</string>
+    <string name="show_less">Show less</string>
 
     <!-- Search -->
     <string name="search_placeholder">Search songs, albums, artists…</string>

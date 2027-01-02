@@ -232,20 +232,24 @@ data class ChartsData(
 
 data class ExploreFeed(
     val countryCode: String = "US",
-    val localPlaylists: List<Card> = emptyList(),
+    val charts: List<Card> = emptyList(),
+    val artists: List<Card> = emptyList(),
+    val topTracks: List<Track> = emptyList(),
+    val localCharts: List<Card> = emptyList(),
+    val globalCharts: List<Card> = emptyList(),
     val localArtists: List<Card> = emptyList(),
-    val blendedTopTracks: List<Track> = emptyList(),
+    val globalArtists: List<Card> = emptyList(),
+    val localTracks: List<Track> = emptyList(),
+    val globalTracks: List<Track> = emptyList(),
     val localTrackIds: Set<String> = emptySet(),
     val newReleases: List<Card> = emptyList(),
-    val globalPlaylists: List<Card> = emptyList(),
     val moodGroups: List<MoodGroup> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = localPlaylists.isEmpty() &&
-            localArtists.isEmpty() &&
-            blendedTopTracks.isEmpty() &&
+        get() = charts.isEmpty() &&
+            artists.isEmpty() &&
+            topTracks.isEmpty() &&
             newReleases.isEmpty() &&
-            globalPlaylists.isEmpty() &&
             moodGroups.isEmpty()
 }
 

@@ -8,9 +8,9 @@ Fast, lightweight, native YouTube Music client for Android built with Kotlin, Je
 
 Enjoy the **same official YouTube audio quality** you expect — with **zero ads**, background playback, HD cover art, synced Karaoke lyrics, SponsorBlock, offline downloads, and **Gleo HFR-X** audio enhancement — all inside a **5.58 MB** APK tested on **Android 16 & Android 17**.
 
-**[Download Gleo v1.0.20 APK (5.58 MB)](https://github.com/truongsonphan187-cmd/gleo/releases/download/v1.0.20/Gleo-1.0.20.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/gleo/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
+**[Download Gleo v1.0.21 APK (5.58 MB)](https://github.com/truongsonphan187-cmd/gleo/releases/download/v1.0.21/Gleo-1.0.21.apk)** · [All Releases](https://github.com/truongsonphan187-cmd/gleo/releases) · Android 9–17 (`minSdk 28`, `targetSdk 37`) · [Build from source](#build) · [GPL-3.0](LICENSE)
 
-> **SHA-256 (`Gleo-1.0.20.apk`):** `566E4DAAA213DEABEF95C473F2038A73540B1078A1DC86D69227D0C511BDC593`
+> **SHA-256 (`Gleo-1.0.21.apk`):** `46267A07E393BE56E54211BC313C9189288350F53BF1140DA312AE7C420CF0A5`
 
 <p align="center">
   <img src="docs/home-dark-android16.png" width="240" alt="Gleo Home Dark Mode" />
@@ -34,7 +34,7 @@ Unlike free tiers of YouTube Music or Spotify — which interrupt your music wit
 ## Features
 
 - **Personal Feed & 1-Time Google Sign-In:** Sign in once (cookies are encrypted on-device with Android Keystore AES-GCM) for your personalized **Home** feed, **Library** (Liked songs, Playlists, Saved albums, Artists, History), Brand Channel switcher, playlist management, and optional history sync — or listen right away in **Guest mode**.
-- **Smart Explore & Full Search:** Automatically detects your account's country to spotlight **40% local music** (local charts, top artists, and blended top songs) alongside **60% global discovery** (New Releases, Global Charts, Moods & Genres), plus search history and full Artist / Album pages.
+- **Smart Explore & Full Search:** Automatically detects your account's country and organically weaves regional music alongside global hits across Charts, Top Artists, and Top Songs — with instant one-tap **All · Country · Global** scope filters, New Releases, Moods & Genres, search history, and full Artist / Album pages.
 - **32-bit Float Engine & Gleo HFR-X:** Transparent 32-bit float mastering pipeline (disables hidden Android 15–17 AAC loudness compression, adds `-0.20 dBFS` Bluetooth true-peak protection, and integrates cleanly with Samsung One UI audio effects), paired with optional **Gleo HFR-X** (*High-Frequency Reconstruction eXtended*) — real-time adaptive upper-harmonic restoration for Bluetooth & headphones with instant tap-to-A/B comparison and automatic speaker bypass.
 - **Synced Karaoke Lyrics:** Multi-source word-by-word and line-by-line synced lyrics (tap to seek), romanization, translation, timing offset, and artwork-tinted backdrop.
 - **Effortless Queue & Smart Controls:** Drag-and-drop queue reordering, swipe-to-remove with Undo, Gapless & Crossfade (0–12 s), Sleep Timer, and a lightweight **1-hour inactivity auto-pause** (*Still listening?*) so music doesn't play all night if you fall asleep.

@@ -372,28 +372,35 @@ fun ExploreSkeleton(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            // Country Spotlight pill
-            item(key = "exp_pill") {
-                ShimmerBox(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).width(164.dp).height(28.dp),
-                    shape = RoundedCornerShape(999.dp),
-                )
+            // Subtle scope chips row (All · Country · Global) matching FilterChip 32dp + 8dp touch margin
+            item(key = "exp_scope") {
+                LazyRow(
+                    userScrollEnabled = false,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val widths = listOf(56.dp, 84.dp, 72.dp)
+                    items(widths.size) { i ->
+                        ShimmerBox(modifier = Modifier.width(widths[i]).height(32.dp), shape = RoundedCornerShape(8.dp))
+                    }
+                }
             }
-            // Local Charts carousel
-            item(key = "exp_local_pl") {
-                CardShelfSkeleton(titleWidth = 172.dp, cardWidth = 148.dp, count = 4)
+            // Unified Charts carousel
+            item(key = "exp_charts") {
+                CardShelfSkeleton(titleWidth = 96.dp, cardWidth = 148.dp, count = 4)
             }
-            // Local Top Artists round carousel
-            item(key = "exp_local_art") {
+            // Unified Top Artists round carousel
+            item(key = "exp_artists") {
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    ShelfHeadingSkeleton(titleWidth = 186.dp)
+                    ShelfHeadingSkeleton(titleWidth = 128.dp)
                     Spacer(Modifier.height(4.dp))
                     MediaCardSkeletonRow(cardWidth = 124.dp, count = 5, round = true)
                 }
             }
-            // Blended Top songs (40% Local / 60% Global)
+            // Top Songs list
             item(key = "exp_top") {
-                SongShelfSkeleton(titleWidth = 128.dp, rows = 5)
+                SongShelfSkeleton(titleWidth = 118.dp, rows = 5)
             }
         }
     }

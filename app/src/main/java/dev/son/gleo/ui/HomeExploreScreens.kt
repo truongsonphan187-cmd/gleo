@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -223,6 +224,8 @@ fun HomeScreen(
     }
 }
 
+private enum class ExploreScope { ALL, LOCAL, GLOBAL }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExploreScreen(
@@ -247,6 +250,12 @@ fun ExploreScreen(
         runCatching { Locale.Builder().setRegion(code).build().getDisplayCountry(displayLocale) }
             .getOrDefault(code)
             .ifBlank { code }
+    }
+    var scope by rememberSaveable { mutableStateOf(ExploreScope.ALL) }
+    var showAllTopTracks by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(feed?.countryCode) {
+        scope = ExploreScope.ALL
+        showAllTopTracks = false
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -278,6 +287,26 @@ fun ExploreScreen(
         }
 
         val activeFeed = feed ?: return
+        val hasLocalData = countryName.isNotBlank() &&
+            (activeFeed.localCharts.isNotEmpty() || activeFeed.localArtists.isNotEmpty() || activeFeed.localTracks.isNotEmpty())
+        val effectiveScope = if (hasLocalData) scope else ExploreScope.ALL
+
+        val displayedCharts = when (effectiveScope) {
+            ExploreScope.ALL -> activeFeed.charts
+            ExploreScope.LOCAL -> activeFeed.localCharts
+            ExploreScope.GLOBAL -> activeFeed.globalCharts
+        }
+        val displayedArtists = when (effectiveScope) {
+            ExploreScope.ALL -> activeFeed.artists
+            ExploreScope.LOCAL -> activeFeed.localArtists
+            ExploreScope.GLOBAL -> activeFeed.globalArtists
+        }
+        val displayedTracks = when (effectiveScope) {
+            ExploreScope.ALL -> activeFeed.topTracks
+            ExploreScope.LOCAL -> activeFeed.localTracks
+            ExploreScope.GLOBAL -> activeFeed.globalTracks
+        }
+        val visibleTracks = if (showAllTopTracks) displayedTracks else displayedTracks.take(10)
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -287,143 +316,123 @@ fun ExploreScreen(
                 item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             }
 
-            // 1. Account / Region Country Spotlight Header (~40% local spotlight)
-            if (countryName.isNotBlank() && (activeFeed.localPlaylists.isNotEmpty() || activeFeed.localArtists.isNotEmpty())) {
-                item(key = "country_spotlight_pill") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            // Clean, subtle scope chips: All (organic local+global weave) · Country · Global
+            if (hasLocalData) {
+                item(key = "explore_scope_chips") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                            shape = RoundedCornerShape(999.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Public,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.explore_country_spotlight, countryName),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
+                        item(key = "scope_all") {
+                            FilterChip(
+                                selected = effectiveScope == ExploreScope.ALL,
+                                onClick = {
+                                    scope = ExploreScope.ALL
+                                    showAllTopTracks = false
+                                },
+                                label = { Text(stringResource(R.string.explore_scope_all)) },
+                            )
+                        }
+                        item(key = "scope_local") {
+                            FilterChip(
+                                selected = effectiveScope == ExploreScope.LOCAL,
+                                onClick = {
+                                    scope = ExploreScope.LOCAL
+                                    showAllTopTracks = false
+                                },
+                                label = { Text(countryName) },
+                            )
+                        }
+                        item(key = "scope_global") {
+                            FilterChip(
+                                selected = effectiveScope == ExploreScope.GLOBAL,
+                                onClick = {
+                                    scope = ExploreScope.GLOBAL
+                                    showAllTopTracks = false
+                                },
+                                label = { Text(stringResource(R.string.explore_scope_global)) },
+                            )
                         }
                     }
                 }
             }
 
-            // 1A. Local Country Charts Carousel
-            if (activeFeed.localPlaylists.isNotEmpty()) {
-                item(key = "local_charts") {
-                    SectionHeading(stringResource(R.string.explore_local_charts, countryName))
+            // 1. Unified Charts Carousel (naturally weaves local & global charts in All mode)
+            if (displayedCharts.isNotEmpty()) {
+                item(key = "explore_charts_carousel") {
+                    SectionHeading(stringResource(R.string.explore_section_charts))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(
-                            count = activeFeed.localPlaylists.size,
-                            key = { idx -> "lpl_${activeFeed.localPlaylists[idx].title}_$idx" },
+                            count = displayedCharts.size,
+                            key = { idx -> "ch_${effectiveScope.name}_${displayedCharts[idx].title}_$idx" },
                             contentType = { "media_card" },
                         ) { idx ->
-                            val card = activeFeed.localPlaylists[idx]
+                            val card = displayedCharts[idx]
                             MediaCardItem(card = card, onClick = { onOpenCard(card) })
                         }
                     }
                 }
             }
 
-            // 1B. Local Country Top Artists Carousel
-            if (activeFeed.localArtists.isNotEmpty()) {
-                item(key = "local_artists") {
-                    SectionHeading(stringResource(R.string.explore_local_artists, countryName))
+            // 2. Unified Top Artists Carousel (organically weaves local & global artists in All mode)
+            if (displayedArtists.isNotEmpty()) {
+                item(key = "explore_artists_carousel") {
+                    SectionHeading(stringResource(R.string.explore_section_artists))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(
-                            count = activeFeed.localArtists.size,
-                            key = { idx -> "lar_${activeFeed.localArtists[idx].title}_$idx" },
+                            count = displayedArtists.size,
+                            key = { idx -> "ar_${effectiveScope.name}_${displayedArtists[idx].title}_$idx" },
                             contentType = { "artist_card" },
                         ) { idx ->
-                            val card = activeFeed.localArtists[idx]
+                            val card = displayedArtists[idx]
                             MediaCardItem(card = card, onClick = { onOpenCard(card) }, width = 124.dp)
                         }
                     }
                 }
             }
 
-            // 2. Blended Top Songs (40% Local Country / 60% Global)
-            val topTracks = activeFeed.blendedTopTracks
-            if (topTracks.isNotEmpty()) {
-                item(key = "blended_top_hdr") {
+            // 3. Top Songs (organically interwoven in All mode; 10 visible with Show more)
+            if (displayedTracks.isNotEmpty()) {
+                item(key = "top_songs_hdr") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.explore_charts),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            if (activeFeed.localTrackIds.isNotEmpty() && countryName.isNotBlank()) {
-                                Text(
-                                    text = stringResource(R.string.explore_blended_mix_subtitle, countryName),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        TextButton(onClick = { onPlayList(topTracks, 0, false, null) }) {
+                        Text(
+                            text = stringResource(R.string.explore_charts),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onPlayList(displayedTracks, 0, false, null) }) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(2.dp))
                             Text(stringResource(R.string.play_all))
                         }
-                        IconButton(onClick = { onPlayList(topTracks, 0, true, null) }) {
+                        IconButton(onClick = { onPlayList(displayedTracks, 0, true, null) }) {
                             Icon(Icons.Default.Shuffle, contentDescription = stringResource(R.string.shuffle), modifier = Modifier.size(20.dp))
                         }
                     }
                 }
                 items(
-                    count = topTracks.size,
-                    key = { idx -> "chart_${topTracks[idx].id}_$idx" },
+                    count = visibleTracks.size,
+                    key = { idx -> "song_${effectiveScope.name}_${visibleTracks[idx].id}_$idx" },
                     contentType = { "song_row" },
                 ) { idx ->
-                    val track = topTracks[idx]
-                    val isLocal = track.id in activeFeed.localTrackIds
+                    val track = visibleTracks[idx]
                     SongRow(
                         track = track,
                         active = track.id == currentTrackId,
-                        onClick = { onPlaySong(track, topTracks) },
+                        onClick = { onPlaySong(track, displayedTracks) },
                         trailing = {
-                            if (isLocal) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.padding(end = 2.dp),
-                                ) {
-                                    Text(
-                                        text = activeFeed.countryCode,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
                             IconButton(onClick = { onMoreTrack(track) }) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
@@ -434,10 +443,28 @@ fun ExploreScreen(
                         },
                     )
                 }
+                if (displayedTracks.size > 10) {
+                    item(key = "top_songs_toggle") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            TextButton(onClick = { showAllTopTracks = !showAllTopTracks }) {
+                                Text(
+                                    text = stringResource(
+                                        if (showAllTopTracks) R.string.show_less else R.string.show_more
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            // 3. Global Discovery (~60%): New Releases + Global Charts + Moods & Genres
-            if (activeFeed.newReleases.isNotEmpty()) {
+            // 4. New Releases (hidden only when explicitly filtered to local-only)
+            if (effectiveScope != ExploreScope.LOCAL && activeFeed.newReleases.isNotEmpty()) {
                 item(key = "explore_new_releases") {
                     SectionHeading(stringResource(R.string.explore_new_releases))
                     LazyRow(
@@ -456,25 +483,7 @@ fun ExploreScreen(
                 }
             }
 
-            if (activeFeed.globalPlaylists.isNotEmpty()) {
-                item(key = "global_charts") {
-                    SectionHeading(stringResource(R.string.explore_global_charts))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(
-                            count = activeFeed.globalPlaylists.size,
-                            key = { idx -> "gpl_${activeFeed.globalPlaylists[idx].title}_$idx" },
-                            contentType = { "media_card" },
-                        ) { idx ->
-                            val card = activeFeed.globalPlaylists[idx]
-                            MediaCardItem(card = card, onClick = { onOpenCard(card) })
-                        }
-                    }
-                }
-            }
-
+            // 5. Moods & Genres
             if (activeFeed.moodGroups.isNotEmpty()) {
                 item(key = "moods_hdr") { SectionHeading(stringResource(R.string.explore_moods)) }
                 activeFeed.moodGroups.forEachIndexed { gIdx, group ->
