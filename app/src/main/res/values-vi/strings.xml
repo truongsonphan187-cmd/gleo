@@ -59,9 +59,13 @@
 
     <!-- Home & Explore -->
     <string name="home_empty">Không tải được Trang chủ. Kiểm tra mạng rồi bấm Thử lại.</string>
+    <string name="explore_country_spotlight">Nổi bật tại %1$s · 40%%</string>
+    <string name="explore_local_charts">Bảng xếp hạng %1$s</string>
+    <string name="explore_local_artists">Nghệ sĩ nổi bật tại %1$s</string>
+    <string name="explore_blended_mix_subtitle">40%% %1$s · 60%% Quốc tế</string>
     <string name="explore_new_releases">Nhạc mới phát hành</string>
     <string name="explore_charts">Bài hát thịnh hành</string>
-    <string name="explore_chart_playlists">Bảng xếp hạng</string>
+    <string name="explore_global_charts">Bảng xếp hạng quốc tế</string>
     <string name="explore_moods">Tâm trạng &amp; Thể loại</string>
 
     <!-- Search -->

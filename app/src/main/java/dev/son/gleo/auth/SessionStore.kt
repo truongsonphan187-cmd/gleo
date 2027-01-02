@@ -28,6 +28,7 @@ data class Session(
     val visitorData: String? = null,
     val accountName: String? = null,
     val accountPhoto: String? = null,
+    val countryCode: String? = null,
     val loginId: Long = nextLoginId(),
 ) {
     fun cookieValue(name: String): String? =
@@ -108,6 +109,7 @@ data class Session(
             visitorData?.let { put("visitorData", it) }
             accountName?.let { put("accountName", it) }
             accountPhoto?.let { put("accountPhoto", it) }
+            countryCode?.let { put("countryCode", it) }
         }
 
     companion object {
@@ -124,6 +126,7 @@ data class Session(
                 visitorData = obj.optString("visitorData").ifBlank { null },
                 accountName = obj.optString("accountName").ifBlank { null },
                 accountPhoto = obj.optString("accountPhoto").ifBlank { null },
+                countryCode = obj.optString("countryCode").ifBlank { null },
             )
         }
 

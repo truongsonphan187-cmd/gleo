@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.son.gleo.R
 import dev.son.gleo.model.*
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -229,11 +230,24 @@ fun ExploreScreen(
     currentTrackId: String?,
     onOpenSettings: () -> Unit,
     onPlaySong: (Track, List<Track>?) -> Unit,
+    onPlayList: (tracks: List<Track>, startIndex: Int, shuffle: Boolean, mixId: String?) -> Unit,
     onOpenCard: (Card) -> Unit,
     onOpenMood: (Mood) -> Unit,
     onMoreTrack: (Track) -> Unit,
 ) {
     LaunchedEffect(Unit) { vm.ensureExploreLoaded() }
+    val feed = vm.exploreFeed
+    val settingsState by vm.settings.state.collectAsState()
+    val displayLocale = remember(settingsState.language) {
+        val (hl, gl) = settingsState.effectiveLocale()
+        Locale.Builder().setLanguage(hl).setRegion(gl).build()
+    }
+    val countryName = remember(feed?.countryCode, displayLocale) {
+        val code = feed?.countryCode ?: return@remember ""
+        runCatching { Locale.Builder().setRegion(code).build().getDisplayCountry(displayLocale) }
+            .getOrDefault(code)
+            .ifBlank { code }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -250,12 +264,12 @@ fun ExploreScreen(
             windowInsets = WindowInsets(0),
         )
 
-        if (vm.exploreLoading && vm.newReleases.isEmpty() && vm.charts == null) {
+        if (vm.exploreLoading && feed == null) {
             ExploreSkeleton(modifier = Modifier.weight(1f))
             return
         }
 
-        if (vm.exploreError && vm.newReleases.isEmpty() && vm.charts == null) {
+        if (vm.exploreError && feed == null) {
             ErrorRetryBox(
                 message = stringResource(R.string.network_error),
                 onRetry = { vm.ensureExploreLoaded(force = true) },
@@ -263,70 +277,207 @@ fun ExploreScreen(
             return
         }
 
+        val activeFeed = feed ?: return
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            if (vm.newReleases.isNotEmpty()) {
-                item {
-                    SectionHeading(stringResource(R.string.explore_new_releases))
+            if (vm.exploreLoading) {
+                item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            }
+
+            // 1. Account / Region Country Spotlight Header (~40% local spotlight)
+            if (countryName.isNotBlank() && (activeFeed.localPlaylists.isNotEmpty() || activeFeed.localArtists.isNotEmpty())) {
+                item(key = "country_spotlight_pill") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Public,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.explore_country_spotlight, countryName),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1A. Local Country Charts Carousel
+            if (activeFeed.localPlaylists.isNotEmpty()) {
+                item(key = "local_charts") {
+                    SectionHeading(stringResource(R.string.explore_local_charts, countryName))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(
-                            count = vm.newReleases.size,
-                            key = { idx -> "nr_${vm.newReleases[idx].title}_$idx" },
+                            count = activeFeed.localPlaylists.size,
+                            key = { idx -> "lpl_${activeFeed.localPlaylists[idx].title}_$idx" },
                             contentType = { "media_card" },
                         ) { idx ->
-                            val card = vm.newReleases[idx]
+                            val card = activeFeed.localPlaylists[idx]
                             MediaCardItem(card = card, onClick = { onOpenCard(card) })
                         }
                     }
                 }
             }
 
-            val topTracks = vm.charts?.topTracks.orEmpty()
+            // 1B. Local Country Top Artists Carousel
+            if (activeFeed.localArtists.isNotEmpty()) {
+                item(key = "local_artists") {
+                    SectionHeading(stringResource(R.string.explore_local_artists, countryName))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(
+                            count = activeFeed.localArtists.size,
+                            key = { idx -> "lar_${activeFeed.localArtists[idx].title}_$idx" },
+                            contentType = { "artist_card" },
+                        ) { idx ->
+                            val card = activeFeed.localArtists[idx]
+                            MediaCardItem(card = card, onClick = { onOpenCard(card) }, width = 124.dp)
+                        }
+                    }
+                }
+            }
+
+            // 2. Blended Top Songs (40% Local Country / 60% Global)
+            val topTracks = activeFeed.blendedTopTracks
             if (topTracks.isNotEmpty()) {
-                item { SectionHeading(stringResource(R.string.explore_charts)) }
+                item(key = "blended_top_hdr") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.explore_charts),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            if (activeFeed.localTrackIds.isNotEmpty() && countryName.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.explore_blended_mix_subtitle, countryName),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        TextButton(onClick = { onPlayList(topTracks, 0, false, null) }) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(2.dp))
+                            Text(stringResource(R.string.play_all))
+                        }
+                        IconButton(onClick = { onPlayList(topTracks, 0, true, null) }) {
+                            Icon(Icons.Default.Shuffle, contentDescription = stringResource(R.string.shuffle), modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
                 items(
                     count = topTracks.size,
                     key = { idx -> "chart_${topTracks[idx].id}_$idx" },
                     contentType = { "song_row" },
                 ) { idx ->
                     val track = topTracks[idx]
+                    val isLocal = track.id in activeFeed.localTrackIds
                     SongRow(
                         track = track,
                         active = track.id == currentTrackId,
                         onClick = { onPlaySong(track, topTracks) },
-                        onMoreClick = { onMoreTrack(track) },
+                        trailing = {
+                            if (isLocal) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.padding(end = 2.dp),
+                                ) {
+                                    Text(
+                                        text = activeFeed.countryCode,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { onMoreTrack(track) }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = stringResource(R.string.more),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
                     )
                 }
             }
 
-            val chartPlaylists = vm.charts?.playlists.orEmpty()
-            if (chartPlaylists.isNotEmpty()) {
-                item {
-                    SectionHeading(stringResource(R.string.explore_chart_playlists))
+            // 3. Global Discovery (~60%): New Releases + Global Charts + Moods & Genres
+            if (activeFeed.newReleases.isNotEmpty()) {
+                item(key = "explore_new_releases") {
+                    SectionHeading(stringResource(R.string.explore_new_releases))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(
-                            count = chartPlaylists.size,
-                            key = { idx -> "cp_${chartPlaylists[idx].title}_$idx" },
+                            count = activeFeed.newReleases.size,
+                            key = { idx -> "nr_${activeFeed.newReleases[idx].title}_$idx" },
                             contentType = { "media_card" },
                         ) { idx ->
-                            val card = chartPlaylists[idx]
+                            val card = activeFeed.newReleases[idx]
                             MediaCardItem(card = card, onClick = { onOpenCard(card) })
                         }
                     }
                 }
             }
 
-            if (vm.moodGroups.isNotEmpty()) {
-                item { SectionHeading(stringResource(R.string.explore_moods)) }
-                vm.moodGroups.forEachIndexed { gIdx, group ->
+            if (activeFeed.globalPlaylists.isNotEmpty()) {
+                item(key = "global_charts") {
+                    SectionHeading(stringResource(R.string.explore_global_charts))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(
+                            count = activeFeed.globalPlaylists.size,
+                            key = { idx -> "gpl_${activeFeed.globalPlaylists[idx].title}_$idx" },
+                            contentType = { "media_card" },
+                        ) { idx ->
+                            val card = activeFeed.globalPlaylists[idx]
+                            MediaCardItem(card = card, onClick = { onOpenCard(card) })
+                        }
+                    }
+                }
+            }
+
+            if (activeFeed.moodGroups.isNotEmpty()) {
+                item(key = "moods_hdr") { SectionHeading(stringResource(R.string.explore_moods)) }
+                activeFeed.moodGroups.forEachIndexed { gIdx, group ->
                     item(key = "mg_${group.title}_$gIdx", contentType = "mood_group") {
                         Text(
                             text = group.title,

@@ -261,6 +261,24 @@ class MusicParserAndQueueTest {
     }
 
     @Test
+    fun exploreCountryDetectionAnd4060BlendInterleavesCleanly() {
+        assertEquals("VN", InnerTubeClient.extractCountryFromHtml("""{"GL":"VN","HL":"en"}"""))
+        assertEquals("KR", InnerTubeClient.extractCountryFromHtml("""{"INNERTUBE_CONTEXT_GL":"kr"}"""))
+        assertNull(InnerTubeClient.normalizeCountryCode("ZZ"))
+
+        val local = (1..12).map { i -> Track("vn_$i", "Vietnam Hit $i", listOf(Link("V-Artist $i"))) }
+        val global = listOf(Track("vn_1", "Vietnam Hit 1", listOf(Link("V-Artist 1")))) +
+            (1..15).map { i -> Track("gl_$i", "Global Hit $i", listOf(Link("G-Artist $i"))) }
+
+        val (blended, localIds) = MusicApi.blendLocalAndGlobalTracks(local, global, total = 20, localRatio = 0.40)
+        assertEquals(20, blended.size)
+        assertEquals(8, localIds.size) // Exact 40% spotlight for account country!
+        assertEquals(20, blended.map { it.id }.toSet().size) // Zero duplicates even when vn_1 is in both
+        // Verify 2 Local : 3 Global repeating interleave pattern
+        assertEquals(listOf("vn_1", "vn_2", "gl_1", "gl_2", "gl_3", "vn_3", "vn_4"), blended.take(7).map { it.id })
+    }
+
+    @Test
     fun liveSearchSuggestionsAndMichaelJacksonFullCatalog() {
         assumeTrue(System.getenv("LIVE_MUSIC_TEST") == "1")
         val api = MusicApi(InnerTubeClient(InMemorySessionStore()) { "en" to "US" })

@@ -227,7 +227,27 @@ data class MoodPage(
 data class ChartsData(
     val topTracks: List<Track> = emptyList(),
     val playlists: List<Card> = emptyList(),
+    val topArtists: List<Card> = emptyList(),
 )
+
+data class ExploreFeed(
+    val countryCode: String = "US",
+    val localPlaylists: List<Card> = emptyList(),
+    val localArtists: List<Card> = emptyList(),
+    val blendedTopTracks: List<Track> = emptyList(),
+    val localTrackIds: Set<String> = emptySet(),
+    val newReleases: List<Card> = emptyList(),
+    val globalPlaylists: List<Card> = emptyList(),
+    val moodGroups: List<MoodGroup> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = localPlaylists.isEmpty() &&
+            localArtists.isEmpty() &&
+            blendedTopTracks.isEmpty() &&
+            newReleases.isEmpty() &&
+            globalPlaylists.isEmpty() &&
+            moodGroups.isEmpty()
+}
 
 data class SearchLead(
     val top: Card? = null,

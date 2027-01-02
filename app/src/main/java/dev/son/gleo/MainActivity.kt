@@ -853,6 +853,7 @@ private fun MainShell(
                                 if (list != null) playList(list, list.indexOfFirst { it.id == track.id }.coerceAtLeast(0), false, null)
                                 else playSingleWithRadio(track)
                             },
+                            onPlayList = ::playList,
                             onOpenCard = { card -> vm.openTarget(card.target, ::playSingleWithRadio) },
                             onOpenMood = { mood -> vm.openDetail(DetailRoute.MoodCategory(mood.params, mood.title)) },
                             onMoreTrack = { actionTrack = it to false },

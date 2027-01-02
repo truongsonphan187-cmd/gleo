@@ -69,10 +69,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var homeParams: String? = null
     private var homeJob: Job? = null
 
-    // Explore
-    var newReleases by mutableStateOf<List<Card>>(emptyList())
-    var charts by mutableStateOf<ChartsData?>(null)
-    var moodGroups by mutableStateOf<List<MoodGroup>>(emptyList())
+    // Explore (40% account/region country spotlight + 60% global discovery)
+    var exploreFeed by mutableStateOf<ExploreFeed?>(null)
     var exploreLoading by mutableStateOf(false)
     var exploreError by mutableStateOf(false)
     private var exploreLoaded = false
@@ -218,6 +216,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (sessions.current() == null) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { app.innerTube.rotateCookies() }
+            runCatching { app.innerTube.resolveCountryCode() }
             val (name, photo) = runCatching { api.accountMenu() }.getOrDefault(null to null)
             val cur = sessions.current()
             if (cur != null && (name != null || photo != null)) {
@@ -261,14 +260,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         savedAlbums = emptyList()
         subscribedArtists = emptyList()
         libraryLoadedEpoch = -1L
+        exploreLoaded = false
         sessionExpiredNotice = false
         loadHome(params = null)
     }
 
     private fun reloadAccountScopedData() {
         libraryLoadedEpoch = -1L
+        exploreLoaded = false
         loadHome(params = null)
         loadLibrary(force = true)
+        if (currentTab == MainTab.EXPLORE) ensureExploreLoaded(force = true)
     }
 
     private fun checkSignedOut() {
@@ -325,20 +327,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         exploreLoading = true
         exploreError = false
         viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                runCatching {
-                    val albums = runCatching { api.newAlbums() }.getOrDefault(emptyList())
-                    val ch = runCatching { api.charts() }.getOrNull()
-                    val m = runCatching { api.moods() }.getOrDefault(emptyList())
-                    Triple(albums, ch, m)
-                }
-            }
+            val res = runCatching { api.exploreFeed() }
             exploreLoading = false
-            res.onSuccess { (albums, ch, m) ->
-                newReleases = albums
-                charts = ch
-                moodGroups = m
-                exploreLoaded = albums.isNotEmpty() || ch != null || m.isNotEmpty()
+            res.onSuccess { feed ->
+                exploreFeed = feed
+                exploreLoaded = !feed.isEmpty
                 exploreError = !exploreLoaded
             }.onFailure {
                 exploreError = true

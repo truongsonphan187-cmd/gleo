@@ -4,6 +4,9 @@
 package dev.son.gleo.api
 
 import dev.son.gleo.model.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -39,21 +42,111 @@ class MusicApi(val client: InnerTubeClient) {
 
     // --------------------------------------------------------------- Explore
 
-    fun charts(): ChartsData {
-        val (_, gl) = client.locale()
+    fun charts(countryCode: String? = null, auth: Boolean = false): ChartsData {
+        val gl = countryCode ?: client.resolveCountryCode()
         val body = JSONObject()
             .put("browseId", "FEmusic_charts")
             .put("params", "sgYPRkVtdXNpY19leHBsb3Jl")
         if (gl.length == 2) {
             body.put("formData", JSONObject().put("selectedValues", JSONArray().put(gl)))
         }
-        return parseCharts(client.call("browse", body, auth = false))
+        return parseCharts(client.call("browse", body, auth = auth))
     }
 
     fun newAlbums(auth: Boolean = client.isSignedIn()): List<Card> {
-        val v = client.call("browse", JSONObject().put("browseId", "FEmusic_new_releases_albums"), auth)
-        val sections = browseSections(v)
-        return gridCards(sections)
+        val fromExplore = runCatching {
+            val shelves = parseShelves(browseSections(client.call("browse", JSONObject().put("browseId", "FEmusic_explore"), auth)))
+            shelves.filterNot { it.isSongs }.flatMap { it.cards }
+        }.getOrDefault(emptyList())
+        if (fromExplore.isNotEmpty()) return fromExplore
+        return runCatching {
+            val v = client.call("browse", JSONObject().put("browseId", "FEmusic_new_releases"), auth)
+            parseShelves(browseSections(v)).filterNot { it.isSongs }.flatMap { it.cards }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Fetches the upgraded Explore feed balancing ~40% spotlight for the user's detected
+     * Google account / region country (local charts, local top artists, and 40% local top songs)
+     * with ~60% global discovery (global hits, new releases, global charts, and moods & genres).
+     */
+    suspend fun exploreFeed(auth: Boolean = client.isSignedIn()): ExploreFeed = coroutineScope {
+        val country = async(Dispatchers.IO) { client.resolveCountryCode() }.await()
+        val localChartsDef = async(Dispatchers.IO) {
+            runCatching { charts(countryCode = country, auth = auth) }.getOrNull() ?: ChartsData()
+        }
+        val globalChartsDef = async(Dispatchers.IO) {
+            runCatching { charts(countryCode = "ZZ", auth = false) }.getOrNull() ?: ChartsData()
+        }
+        val exploreShelvesDef = async(Dispatchers.IO) {
+            runCatching {
+                val v = client.call("browse", JSONObject().put("browseId", "FEmusic_explore"), auth)
+                parseShelves(browseSections(v))
+            }.getOrDefault(emptyList())
+        }
+        val moodsDef = async(Dispatchers.IO) {
+            runCatching { moods(auth = auth) }.getOrDefault(emptyList())
+        }
+
+        val localCharts = localChartsDef.await()
+        val globalCharts = globalChartsDef.await()
+        val exploreShelves = exploreShelvesDef.await()
+        val moodList = moodsDef.await()
+
+        val exploreTrending = exploreShelves.firstOrNull { it.isSongs }?.songs.orEmpty()
+        val releaseCardsDef = async(Dispatchers.IO) {
+            exploreShelves.filterNot { it.isSongs }.flatMap { it.cards }.ifEmpty {
+                runCatching {
+                    val v = client.call("browse", JSONObject().put("browseId", "FEmusic_new_releases"), auth)
+                    parseShelves(browseSections(v)).filterNot { it.isSongs }.flatMap { it.cards }
+                }.getOrDefault(emptyList())
+            }
+        }
+
+        // Fetch local & global top chart playlists in parallel when inline topTracks are absent
+        val localPlTracksDef = async(Dispatchers.IO) {
+            if (localCharts.topTracks.size >= 15) emptyList()
+            else pickPreferredChartPlaylistId(localCharts.playlists)?.let { plId ->
+                runCatching { playlist(plId, auth = false, limit = 40).tracks }.getOrDefault(emptyList())
+            }.orEmpty()
+        }
+        val globalPlTracksDef = async(Dispatchers.IO) {
+            if (globalCharts.topTracks.size >= 20) emptyList()
+            else pickPreferredChartPlaylistId(globalCharts.playlists)?.let { plId ->
+                runCatching { playlist(plId, auth = false, limit = 40).tracks }.getOrDefault(emptyList())
+            }.orEmpty()
+        }
+
+        val rawLocalTracks = buildList {
+            addAll(localCharts.topTracks)
+            addAll(localPlTracksDef.await())
+            if (size < 15) addAll(exploreTrending)
+        }
+        val localTracks = filterCleanChartTracks(dedupeTracksByTitle(rawLocalTracks))
+
+        val rawGlobalTracks = buildList {
+            addAll(globalCharts.topTracks)
+            addAll(globalPlTracksDef.await())
+        }
+        val globalTracks = filterCleanChartTracks(dedupeTracksByTitle(rawGlobalTracks))
+
+        val (blended, localIds) = blendLocalAndGlobalTracks(
+            local = localTracks,
+            global = globalTracks,
+            total = 20,
+            localRatio = 0.40,
+        )
+
+        ExploreFeed(
+            countryCode = country,
+            localPlaylists = localCharts.playlists,
+            localArtists = localCharts.topArtists.take(20),
+            blendedTopTracks = blended,
+            localTrackIds = localIds,
+            newReleases = releaseCardsDef.await().take(24),
+            globalPlaylists = globalCharts.playlists,
+            moodGroups = moodList,
+        )
     }
 
     fun moods(auth: Boolean = client.isSignedIn()): List<MoodGroup> {
@@ -1204,24 +1297,105 @@ class MusicApi(val client: InnerTubeClient) {
             )
         }
 
-        private fun parseCharts(v: JSONObject): ChartsData {
+        internal fun parseCharts(v: JSONObject): ChartsData {
             val top = mutableListOf<Track>()
             val playlists = mutableListOf<Card>()
+            val artists = mutableListOf<Card>()
+            val seenArtists = HashSet<String>()
+            val seenPlaylists = HashSet<String>()
             for (sec in browseSections(v).objects()) {
                 val items = sec.obj("musicCarouselShelfRenderer").optJSONArray("contents").objects()
-                    .filterNot { isVideoItem(it) }
                 for (item in items) {
-                    val card = parseTwoRow(item.obj("musicTwoRowItemRenderer"))
-                    if (card != null) {
-                        if (card.target is MediaTarget.Playlist) playlists.add(card)
+                    val twoRow = item.optJSONObject("musicTwoRowItemRenderer")
+                    if (twoRow != null) {
+                        val card = parseTwoRow(twoRow) ?: continue
+                        val target = card.target
+                        if (target is MediaTarget.Playlist && seenPlaylists.add(target.id)) {
+                            playlists.add(card)
+                        } else if (target is MediaTarget.Artist && seenArtists.add(target.id)) {
+                            artists.add(card)
+                        }
                         continue
                     }
                     val row = item.optJSONObject("musicResponsiveListItemRenderer") ?: continue
-                    if (parseListCard(row)?.target is MediaTarget.Artist) continue
-                    if (top.size < 50) parseListItem(row)?.let { top.add(it) }
+                    val listCard = parseListCard(row)
+                    if (listCard?.target is MediaTarget.Artist) {
+                        if (seenArtists.add(listCard.target.id)) artists.add(listCard)
+                        continue
+                    }
+                    if (!isVideoItem(item) && top.size < 50) {
+                        parseListItem(row)?.let { top.add(it) }
+                    }
                 }
             }
-            return ChartsData(topTracks = top, playlists = playlists)
+            return ChartsData(topTracks = top, playlists = playlists, topArtists = artists)
+        }
+
+        private fun pickPreferredChartPlaylistId(playlists: List<Card>): String? {
+            val targets = playlists.mapNotNull { c -> (c.target as? MediaTarget.Playlist)?.let { c.title to it.id } }
+            if (targets.isEmpty()) return null
+            // Prefer "Top 100" chart first (most representative mainstream songs), then "Daily Top", then first available
+            return targets.firstOrNull { it.first.contains("Top 100", ignoreCase = true) }?.second
+                ?: targets.firstOrNull { it.first.contains("Daily Top", ignoreCase = true) }?.second
+                ?: targets.first().second
+        }
+
+        internal fun filterCleanChartTracks(tracks: List<Track>): List<Track> {
+            val clean = tracks.filterNot { t ->
+                val title = t.title
+                title.length > 88 ||
+                    title.contains("[Nhạc chế]", ignoreCase = true) ||
+                    title.contains(" AI ", ignoreCase = true) ||
+                    title.endsWith(" AI", ignoreCase = true) ||
+                    title.contains("CỰC CUỐN", ignoreCase = true) ||
+                    title.contains("Nghe Đi Nghe Lại", ignoreCase = true)
+            }
+            return if (clean.size >= 8) clean else tracks
+        }
+
+        /**
+         * Deterministically blends local-country tracks and global tracks at [localRatio]
+         * (default 40% local / 60% global = pattern 2 Local : 3 Global), deduplicating by track ID
+         * and returning both the ordered list and the set of local track IDs for UI badging.
+         */
+        internal fun blendLocalAndGlobalTracks(
+            local: List<Track>,
+            global: List<Track>,
+            total: Int = 20,
+            localRatio: Double = 0.40,
+        ): Pair<List<Track>, Set<String>> {
+            if (total <= 0) return emptyList<Track>() to emptySet()
+            val targetLocal = kotlin.math.round(total * localRatio).toInt().coerceIn(0, total)
+            val targetGlobal = total - targetLocal
+
+            val seen = LinkedHashSet<String>()
+            val localPick = ArrayDeque<Track>()
+            for (t in local) {
+                if (localPick.size >= targetLocal) break
+                if (seen.add(t.id)) localPick.addLast(t)
+            }
+            val globalPick = ArrayDeque<Track>()
+            for (t in global) {
+                if (globalPick.size >= targetGlobal) break
+                if (seen.add(t.id)) globalPick.addLast(t)
+            }
+            // Top up if one pool was shorter than its quota
+            for (t in local) {
+                if (localPick.size + globalPick.size >= total) break
+                if (seen.add(t.id)) localPick.addLast(t)
+            }
+            for (t in global) {
+                if (localPick.size + globalPick.size >= total) break
+                if (seen.add(t.id)) globalPick.addLast(t)
+            }
+
+            val localIds = localPick.mapTo(HashSet()) { it.id }
+            val result = ArrayList<Track>(localPick.size + globalPick.size)
+            while (localPick.isNotEmpty() || globalPick.isNotEmpty()) {
+                repeat(2) { localPick.removeFirstOrNull()?.let(result::add) }
+                repeat(3) { globalPick.removeFirstOrNull()?.let(result::add) }
+            }
+            return result to localIds
         }
 
         private fun parseMoods(v: JSONObject): List<MoodGroup> =

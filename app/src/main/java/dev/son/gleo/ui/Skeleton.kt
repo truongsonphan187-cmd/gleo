@@ -372,32 +372,28 @@ fun ExploreSkeleton(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            item(key = "exp_nr") {
-                Column(modifier = Modifier.padding(top = 8.dp)) {
-                    ShelfHeadingSkeleton(titleWidth = 148.dp)
-                    Spacer(Modifier.height(6.dp))
-                    MediaCardSkeletonRow(cardWidth = 148.dp, count = 4)
+            // Country Spotlight pill
+            item(key = "exp_pill") {
+                ShimmerBox(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).width(164.dp).height(28.dp),
+                    shape = RoundedCornerShape(999.dp),
+                )
+            }
+            // Local Charts carousel
+            item(key = "exp_local_pl") {
+                CardShelfSkeleton(titleWidth = 172.dp, cardWidth = 148.dp, count = 4)
+            }
+            // Local Top Artists round carousel
+            item(key = "exp_local_art") {
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    ShelfHeadingSkeleton(titleWidth = 186.dp)
+                    Spacer(Modifier.height(4.dp))
+                    MediaCardSkeletonRow(cardWidth = 124.dp, count = 5, round = true)
                 }
             }
+            // Blended Top songs (40% Local / 60% Global)
             item(key = "exp_top") {
-                SongShelfSkeleton(titleWidth = 120.dp, rows = 5)
-            }
-            item(key = "exp_moods") {
-                Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                    ShelfHeadingSkeleton(titleWidth = 156.dp)
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(
-                        userScrollEnabled = false,
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        val tileWidths = listOf(116.dp, 128.dp, 112.dp, 124.dp)
-                        items(tileWidths.size) { i ->
-                            ShimmerBox(modifier = Modifier.width(tileWidths[i]).height(44.dp), shape = RoundedCornerShape(10.dp))
-                        }
-                    }
-                }
+                SongShelfSkeleton(titleWidth = 128.dp, rows = 5)
             }
         }
     }

@@ -22,7 +22,12 @@ class InnerTubeClient(
     private val sessions: SessionStorage,
     private val localeProvider: () -> Pair<String, String> = { "vi" to "VN" },
 ) {
-    private data class WebConfig(val version: String, val visitorData: String, val fetchedAtMs: Long)
+    private data class WebConfig(
+        val version: String,
+        val visitorData: String,
+        val countryCode: String?,
+        val fetchedAtMs: Long,
+    )
 
     @Volatile
     private var webConfig: WebConfig? = null
@@ -33,7 +38,38 @@ class InnerTubeClient(
 
     fun isSignedIn(): Boolean = sessions.current()?.hasAuthCookie() == true
     fun currentSession(): Session? = sessions.current()
-    fun locale(): Pair<String, String> = localeProvider()
+
+    /**
+     * Resolves `(hl, gl)` cleanly: display language (`hl`) always follows app settings,
+     * while region country (`gl`) prioritizes the signed-in Google/YouTube account country,
+     * then YouTube Music's detected geo country (`GL`), before falling back to system locale.
+     */
+    fun locale(): Pair<String, String> {
+        val (hl, fallbackGl) = localeProvider()
+        val accountGl = normalizeCountryCode(sessions.current()?.countryCode)
+        val detectedGl = normalizeCountryCode(webConfig?.countryCode)
+        val gl = accountGl ?: detectedGl ?: normalizeCountryCode(fallbackGl) ?: "US"
+        return hl to gl
+    }
+
+    /**
+     * Ensures the user's Google/YouTube account country (or region country in guest mode)
+     * is detected before loading Explore or localized Charts.
+     */
+    fun resolveCountryCode(): String {
+        val curSession = sessions.current()
+        normalizeCountryCode(curSession?.countryCode)?.let { return it }
+        if (curSession != null && curSession.hasAuthCookie()) {
+            val detected = runCatching { fetchAccountCountry(curSession) }.getOrNull()
+            if (detected != null) {
+                sessions.updateIfSameLogin(curSession.loginId) { it.copy(countryCode = detected) }
+                return detected
+            }
+        }
+        val cfg = ensureWebConfig(forceFresh = false)
+        return normalizeCountryCode(cfg.countryCode) ?: locale().second
+    }
+
     fun takeSignedOut(): Boolean = signedOutFlag.getAndSet(false)
 
     private fun ensureWebConfig(forceFresh: Boolean): WebConfig {
@@ -56,7 +92,7 @@ class InnerTubeClient(
             return runCatching { fetchWebConfig() }
                 .onSuccess { webConfig = it }
                 .onFailure { lastWebFailMs.set(System.currentTimeMillis()) }
-                .getOrElse { recheck ?: WebConfig(FALLBACK_VERSION, "", 0L) }
+                .getOrElse { recheck ?: WebConfig(FALLBACK_VERSION, "", null, 0L) }
         }
     }
 
@@ -78,7 +114,22 @@ class InnerTubeClient(
             val version = between(html, "\"INNERTUBE_CLIENT_VERSION\":\"", "\"")
                 ?: between(html, "\"INNERTUBE_CONTEXT_CLIENT_VERSION\":\"", "\"")
                 ?: FALLBACK_VERSION
-            return WebConfig(version, visitor, System.currentTimeMillis())
+            val country = extractCountryFromHtml(html)
+            return WebConfig(version, visitor, country, System.currentTimeMillis())
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchAccountCountry(session: Session): String? {
+        val conn = openConnection(ORIGIN)
+        try {
+            conn.setRequestProperty("User-Agent", WEB_UA)
+            conn.setRequestProperty("Cookie", session.cookie)
+            val code = conn.responseCode
+            if (code !in 200..299) return null
+            val html = conn.inputStream.bufferedReader().use { it.readText() }
+            return extractCountryFromHtml(html)
         } finally {
             conn.disconnect()
         }
@@ -126,7 +177,7 @@ class InnerTubeClient(
             } ?: asked
         }
         val visitor = liveSession?.visitorData?.takeIf { it.isNotBlank() } ?: cfg.visitorData
-        val (hl, gl) = localeProvider()
+        val (hl, gl) = locale()
         val tz = TimeZone.getDefault()
         val client = JSONObject()
             .put("clientName", "WEB_REMIX")
@@ -238,11 +289,13 @@ class InnerTubeClient(
             }
             val sessionIndex = between(html, "\"SESSION_INDEX\":\"", "\"")?.toIntOrNull() ?: 0
             val visitor = between(html, "\"VISITOR_DATA\":\"", "\"")?.ifBlank { null }
+            val country = extractCountryFromHtml(html)
             var session = Session(
                 cookie = rawCookie,
                 sessionIndex = sessionIndex,
                 pageId = pageId,
                 visitorData = visitor,
+                countryCode = country,
             )
             session.withUpdatedCookies(setCookies)?.let { session = it }
             if (!session.hasAuthCookie()) throw SessionExpiredException()
@@ -329,6 +382,16 @@ class InnerTubeClient(
             if (end < 0) return null
             return haystack.substring(from, end)
         }
+
+        internal fun normalizeCountryCode(raw: String?): String? {
+            val code = raw?.trim()?.uppercase(java.util.Locale.ROOT) ?: return null
+            if (code.length != 2 || code == "ZZ") return null
+            return if (code[0] in 'A'..'Z' && code[1] in 'A'..'Z') code else null
+        }
+
+        internal fun extractCountryFromHtml(html: String): String? =
+            normalizeCountryCode(between(html, "\"GL\":\"", "\""))
+                ?: normalizeCountryCode(between(html, "\"INNERTUBE_CONTEXT_GL\":\"", "\""))
 
         internal fun isLoggedOutResponse(json: JSONObject): Boolean {
             val services = json.optJSONObject("responseContext")?.optJSONArray("serviceTrackingParams") ?: return false
